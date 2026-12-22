@@ -85,3 +85,12 @@ coverage/
 *.log
 
 node_modules/
+
+functions/.secret.local
+functions/.env.local
+functions/node_modules/
+
+# The Flutter template ignores every *.js file. Un-ignore the Cloud Function
+# source. node_modules stays ignored by the line above (Git does not look
+# inside an ignored folder).
+!functions/**/*.js
