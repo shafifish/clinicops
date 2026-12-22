@@ -175,12 +175,13 @@ class _AiReviewScreenState extends State<AiReviewScreen> {
 
     setState(() => _approving = true);
     final result = await services.approvals.approve(
-      draft: draft,
-      finalText: _text.text,
-      approverName: services.approverName,
-      confirmed: _confirmed,
-      now: DateTime.now(),
-    );
+  draft: draft,
+  finalText: _text.text,
+  approverName: services.approverName,
+  confirmed: _confirmed,
+  now: DateTime.now(),
+  createdBy: services.userId,
+);
     if (!mounted) return;
     setState(() => _approving = false);
 

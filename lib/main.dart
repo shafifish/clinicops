@@ -1,3 +1,4 @@
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,6 +17,7 @@ import 'screens/stock_screen.dart';
 import 'screens/tasks_screen.dart';
 import 'services/ai_service.dart';
 import 'services/cloud_ai_service.dart';
+import 'services/handover_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,10 +25,11 @@ Future<void> main() async {
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
   // The approver and the AI limit follow whoever is signed in (FR13, NFR13).
-  AppServices.instance = AppServices.demo(
+  AppServices.instance = AppServices.production(
     userId: _signedInUserId,
     approverName: _signedInName,
     aiService: _aiServiceForThisRun(),
+    handoverService: HandoverService(),
   );
 
   runApp(const ClinicOpsApp());

@@ -5,6 +5,7 @@ import '../app_services.dart';
 import '../domain/report/report.dart';
 import '../domain/report/report_history.dart';
 import '../utils/date_format.dart';
+import '../services/report_pdf_service.dart';
 
 /// UI-08 Report History (FR10). Newest first, filter by type, search by date.
 class ReportHistoryScreen extends StatefulWidget {
@@ -18,6 +19,8 @@ class _ReportHistoryScreenState extends State<ReportHistoryScreen> {
   late Future<List<Report>> _future;
   ReportKind? _kind;
   String _search = '';
+
+  final ReportPdfService _pdfService = ReportPdfService();
 
   @override
   void initState() {
@@ -70,8 +73,7 @@ class _ReportHistoryScreenState extends State<ReportHistoryScreen> {
                   ChoiceChip(
                     label: const Text('Daily'),
                     selected: _kind == ReportKind.daily,
-                    onSelected: (_) =>
-                        setState(() => _kind = ReportKind.daily),
+                    onSelected: (_) => setState(() => _kind = ReportKind.daily),
                   ),
                   ChoiceChip(
                     label: const Text('Handover'),
@@ -130,7 +132,10 @@ class _ReportHistoryScreenState extends State<ReportHistoryScreen> {
                               '${report.approvedBy == null ? '' : ' by ${report.approvedBy}'}',
                             ),
                             trailing: const Chip(
-                              label: Text('PDF', style: TextStyle(fontSize: 11)),
+                              label: Text(
+                                'PDF',
+                                style: TextStyle(fontSize: 11),
+                              ),
                               visualDensity: VisualDensity.compact,
                             ),
                             onTap: () => _open(report),
@@ -144,10 +149,7 @@ class _ReportHistoryScreenState extends State<ReportHistoryScreen> {
               Text(
                 'Owner and staff can open a saved report or export it again '
                 '(FR9).',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: colors.onSurfaceVariant,
-                ),
+                style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
               ),
             ],
           ),
@@ -182,7 +184,18 @@ class _ReportHistoryScreenState extends State<ReportHistoryScreen> {
             ],
           ),
         ),
+
         actions: [
+          TextButton.icon(
+            onPressed: () => _exportPdf(report),
+            icon: const Icon(Icons.picture_as_pdf),
+            label: const Text('Export PDF'),
+          ),
+          TextButton.icon(
+            onPressed: () => _sharePdf(report),
+            icon: const Icon(Icons.share),
+            label: const Text('Share PDF'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Close'),
@@ -190,5 +203,37 @@ class _ReportHistoryScreenState extends State<ReportHistoryScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _exportPdf(Report report) async {
+    try {
+      await _pdfService.previewPdf(report);
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Could not export PDF. Please try again. $error'),
+          ),
+        );
+    }
+  }
+
+  Future<void> _sharePdf(Report report) async {
+    try {
+      await _pdfService.sharePdf(report);
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Could not share PDF. Please try again. $error'),
+          ),
+        );
+    }
   }
 }
