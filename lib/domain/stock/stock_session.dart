@@ -95,3 +95,38 @@ List<Map<String, Object?>> stockAiRows(Iterable<StockSessionLine> lines) {
       },
   ];
 }
+
+/// The history filter (FR4). The options live here with the filtering so the
+/// two are tested together instead of inside the widget.
+enum StockHistoryFilter { all, withDiscrepancies }
+
+extension StockHistoryFilterLabel on StockHistoryFilter {
+  String get label => switch (this) {
+        StockHistoryFilter.all => 'All',
+        StockHistoryFilter.withDiscrepancies => 'With discrepancies',
+      };
+}
+
+List<StockSessionSummary> applyFilter(
+  List<StockSessionSummary> sessions,
+  StockHistoryFilter filter,
+) {
+  return switch (filter) {
+    StockHistoryFilter.all => sessions,
+    StockHistoryFilter.withDiscrepancies =>
+      sessions.where((s) => s.hasDiscrepancies).toList(),
+  };
+}
+
+/// What to show in the "recorded by" column of the history list.
+///
+/// Firestore stores the staff member's Firebase uid, not their name: nothing
+/// writes to the `users` collection yet and the rules forbid client writes.
+/// Until the team settles that, the signed-in user sees "You" and anyone else
+/// is shown as a short id rather than a raw 28-character uid.
+String staffLabel(String uid, {required String currentUid}) {
+  if (uid.trim().isEmpty) return 'Unknown';
+  if (uid == currentUid) return 'You';
+  final short = uid.length <= 6 ? uid : uid.substring(0, 6);
+  return 'Staff $short';
+}

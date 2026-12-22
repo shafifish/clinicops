@@ -3,7 +3,10 @@ import 'domain/ai/ai_quota.dart';
 import 'domain/report/approval_service.dart';
 import 'domain/report/report.dart';
 import 'domain/report/report_repository.dart';
+import 'domain/stock/stock_history_repository.dart';
+import 'domain/stock/stock_session.dart';
 import 'repositories/in_memory_report_repository.dart';
+import 'repositories/in_memory_stock_history_repository.dart';
 import 'services/ai_service.dart';
 import 'services/demo_ai_service.dart';
 
@@ -16,15 +19,23 @@ class AppServices {
     required this.repository,
     required this.approvals,
     required this.quota,
+    StockHistoryRepository? stockHistory,
     String Function()? userIdProvider,
     String Function()? approverNameProvider,
-  })  : _userId = userIdProvider ?? _demoUserId,
+  })  : stockHistory = stockHistory ?? InMemoryStockHistoryRepository(),
+        _userId = userIdProvider ?? _demoUserId,
         _approverName = approverNameProvider ?? _demoApproverName;
 
   final AiService aiService;
   final ReportRepository repository;
   final ApprovalService approvals;
   final AiQuota quota;
+
+  /// Saved stock-count sessions (FR4). Swap this for
+  /// FirestoreStockHistoryRepository in main.dart once the clinic's real
+  /// sessions are in Firestore; no screen changes are needed.
+  final StockHistoryRepository stockHistory;
+
   final String Function() _userId;
   final String Function() _approverName;
 
@@ -58,6 +69,7 @@ class AppServices {
       repository: repository,
       approvals: ApprovalService(repository),
       quota: AiQuota(),
+      stockHistory: _seedHistory(),
       userIdProvider: userId,
       approverNameProvider: approverName,
     );
@@ -96,4 +108,54 @@ class AppServices {
           approvedAt: DateTime(2026, 11, 13, 19),
         ),
       ];
+
+  /// Fictitious stock-count history for the demo (BR-10). Replaced by real
+  /// sessions when main.dart passes FirestoreStockHistoryRepository.
+  static InMemoryStockHistoryRepository _seedHistory() {
+    const linesWithDiff = [
+      StockSessionLine(
+          medicineName: 'Amoxicillin 250mg',
+          expectedQuantity: 40,
+          countedQuantity: 40),
+      StockSessionLine(
+          medicineName: 'Loratadine 10mg',
+          expectedQuantity: 25,
+          countedQuantity: 23),
+      StockSessionLine(
+          medicineName: 'ORS sachets',
+          expectedQuantity: 60,
+          countedQuantity: 62),
+    ];
+    const linesClean = [
+      StockSessionLine(
+          medicineName: 'Paracetamol 500mg',
+          expectedQuantity: 120,
+          countedQuantity: 120),
+      StockSessionLine(
+          medicineName: 'Cetirizine 10mg',
+          expectedQuantity: 30,
+          countedQuantity: 30),
+    ];
+
+    return InMemoryStockHistoryRepository(
+      sessions: [
+        summarise(
+          id: 'sess-seed-1',
+          date: DateTime(2026, 11, 13),
+          recordedBy: 'demo-user',
+          lines: linesWithDiff,
+        ),
+        summarise(
+          id: 'sess-seed-2',
+          date: DateTime(2026, 11, 11),
+          recordedBy: 'uid-aminah',
+          lines: linesClean,
+        ),
+      ],
+      lines: const {
+        'sess-seed-1': linesWithDiff,
+        'sess-seed-2': linesClean,
+      },
+    );
+  }
 }
