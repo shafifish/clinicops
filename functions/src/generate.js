@@ -19,7 +19,7 @@ function withTimeout(promise, ms) {
  *
  * Returns { ok: true, text } or { ok: false, code, message, problems? } where
  * code is one of: unauthenticated, invalid-argument, no-records,
- * limit-reached, timeout, ai-failed, invalid-reply.
+ * limit-reached, timeout, ai-busy, ai-failed, invalid-reply.
  *
  * Nothing here writes a report. Nothing is stored except a usage counter and
  * a log row with no report text (NFR13).
@@ -50,8 +50,9 @@ async function generateDraft({ payload, uid, deps, timeoutMs = C.TIMEOUT_MS, lim
   try {
     reply = await withTimeout(Promise.resolve(deps.gemini(buildPrompt(v.payload))), timeoutMs);
   } catch (e) {
-    const code = e && e.code === 'timeout' ? 'timeout' : 'ai-failed';
-    return finish(code, { ok: false, code, message: code === 'timeout' ? 'AI took too long' : 'AI service failed' });
+    const code = e && e.code === 'timeout' ? 'timeout' : e && e.code === 'busy' ? 'ai-busy' : 'ai-failed';
+    const message = { timeout: 'AI took too long', 'ai-busy': 'AI is busy, try again soon', 'ai-failed': 'AI service failed' }[code];
+    return finish(code, { ok: false, code, message });
   }
 
   const verdict = checkReply(reply, v.payload);

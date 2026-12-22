@@ -21,6 +21,7 @@ const ERROR_CODES = {
   'no-records': 'failed-precondition',
   'limit-reached': 'resource-exhausted',
   timeout: 'deadline-exceeded',
+  'ai-busy': 'unavailable',
   'ai-failed': 'unavailable',
   'invalid-reply': 'internal',
 };

@@ -61,6 +61,24 @@ test('AI failure -> ai-failed', async () => {
   assert.strictEqual((await generateDraft({ payload: dailyPayload(), uid: 'u1', deps })).code, 'ai-failed');
 });
 
+test('busy AI (503/429) -> ai-busy straight away, not a timeout', async () => {
+  const { deps, calls } = makeDeps(GOOD_DAILY, { error: Object.assign(new Error('busy'), { code: 'busy' }) });
+  const r = await generateDraft({ payload: dailyPayload(), uid: 'u1', deps });
+  assert.strictEqual(r.code, 'ai-busy');
+  assert.strictEqual(r.message, 'AI is busy, try again soon');
+  assert.strictEqual(calls.logs[0].status, 'ai-busy');
+});
+
+test('Gemini errors are classified: 503 and 429 are busy, others are not', () => {
+  const { toAiError } = require('../src/gemini');
+  assert.strictEqual(toAiError(Object.assign(new Error('x'), { status: 503 })).code, 'busy');
+  assert.strictEqual(toAiError(Object.assign(new Error('x'), { status: 429 })).code, 'busy');
+  assert.strictEqual(toAiError(new Error('{"error":{"status":"UNAVAILABLE"}}')).code, 'busy');
+  assert.strictEqual(toAiError(Object.assign(new Error('x'), { status: 404 })).code, 'ai-failed');
+  assert.strictEqual(toAiError(undefined).code, 'ai-failed');
+  assert.ok(!toAiError(new Error('secret-looking text')).message.includes('secret'));
+});
+
 test('slow AI -> timeout (NFR11)', async () => {
   const { deps } = makeDeps(GOOD_DAILY, { delayMs: 200 });
   const r = await generateDraft({ payload: dailyPayload(), uid: 'u1', deps, timeoutMs: 20 });
