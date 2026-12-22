@@ -68,6 +68,9 @@ class _LoginScreenState extends State<LoginScreen> {
             _error = 'The email address is invalid';
           case 'user-disabled':
             _error = 'This account has been disabled';
+          case 'account-profile-missing':
+            _error =
+                'Account profile not found. Contact your administrator.';
           case 'user-not-found':
           case 'wrong-password':
           case 'invalid-credential':
