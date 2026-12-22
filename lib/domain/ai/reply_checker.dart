@@ -66,12 +66,17 @@ class ReplyChecker {
         : ReplyCheckResult.rejected(problems);
   }
 
-  /// Highest whole number a reply may use just for counting the records:
-  /// the TOTAL rows across all three sections (stock + activities + tasks),
-  /// not the largest section. The Cloud Function's rowCeiling() must give the
-  /// same answer, or the app and the server will disagree about what is valid.
-  static int rowCeiling(AiPayload payload) =>
-      payload.stock.length + payload.activities.length + payload.tasks.length;
+  /// Highest whole number a reply may use just for counting the records: the
+  /// size of the LARGEST section (stock, activities or tasks), not the total.
+  /// The total would let far too many invented quantities through (20 stock
+  /// rows, 5 activities and 10 tasks would allow every number up to 35).
+  /// The Cloud Function's rowCeiling() must give the same answer, or the app
+  /// and the server will disagree about what is valid.
+  static int rowCeiling(AiPayload payload) => [
+        payload.stock.length,
+        payload.activities.length,
+        payload.tasks.length,
+      ].reduce((a, b) => a > b ? a : b);
 
   /// Whole numbers in [reply] that do not appear in the payload.
   /// List markers like "1." at the start of a line are ignored. Counting the

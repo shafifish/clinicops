@@ -18,9 +18,9 @@ AiPayload payload([AiLanguage lang = AiLanguage.english]) =>
       ],
     );
 
-// A fuller day: 10 stock rows, 1 activity, 1 task. The total is 12 rows but the
-// largest section is only 10, so a check that used the largest section would
-// get this wrong. No number in the data is 12 or 13 (the date is 14 Nov).
+// A fuller day: 10 stock rows, 1 activity, 1 task. The largest section is 10
+// but the total is 12, so a check that used the total would let 12 through.
+// No number in the data is 12 or 13 (the date is 14 Nov).
 AiPayload bigPayload() => const AiPayloadBuilder().build(
       kind: ReportKind.daily,
       date: DateTime(2026, 11, 14),
@@ -39,6 +39,31 @@ AiPayload bigPayload() => const AiPayloadBuilder().build(
       ],
       tasks: [
         {'title': 'Recount ORS', 'status': 'Pending', 'due': '2026-11-18', 'priority': 'High'}
+      ],
+    );
+
+// A normal clinic day: 20 stock rows, 5 activities, 10 tasks (total 35, largest
+// 20). The Paracetamol record says 48; a reply claiming 30 must be rejected.
+AiPayload normalDayPayload() => const AiPayloadBuilder().build(
+      kind: ReportKind.daily,
+      date: DateTime(2026, 11, 14),
+      language: AiLanguage.english,
+      stock: [
+        for (var i = 0; i < 20; i++)
+          {
+            'medicine': i == 0 ? 'Paracetamol' : 'Medicine ${i}x',
+            'expected': i == 0 ? 48 : 100 + i,
+            'counted': i == 0 ? 48 : 100 + i,
+            'difference': 0,
+          },
+      ],
+      activities: [
+        for (var i = 0; i < 5; i++)
+          {'time': '09:15', 'type': 'Delivery', 'description': 'Boxes checked'},
+      ],
+      tasks: [
+        for (var i = 0; i < 10; i++)
+          {'title': 'Recount ORS', 'status': 'Pending', 'due': '2026-11-18', 'priority': 'High'},
       ],
     );
 
@@ -71,30 +96,42 @@ void main() {
   });
 
   test('counting the rows is allowed, other invented numbers are not', () {
-    // the payload has 2 rows (1 stock, 1 task); 2 and 3 are not in the data
+    // the payload has 1 stock row and 1 task, so the largest section is 1;
+    // 2 and 3 are not in the data
     const counted = 'Stock: Loratadine 10mg expected 20, counted 22.\n'
-        'Tasks: Recount ORS. 2 items in total.';
+        'Tasks: Recount ORS. 1 item in total.';
     expect(checker.check(counted, payload()).isOk, isTrue);
     const invented = 'Stock: Loratadine 10mg expected 20, counted 22.\n'
         'Tasks: Recount ORS. 3 items in total.';
     expect(checker.check(invented, payload()).isOk, isFalse);
   });
 
-  test('row-count ceiling is the total of all three sections, not the largest', () {
+  test('row-count ceiling is the largest section, not the total', () {
     final big = bigPayload();
-    expect(ReplyChecker.rowCeiling(big), 12); // 10 + 1 + 1, the largest section is only 10
+    expect(ReplyChecker.rowCeiling(big), 10); // the total would be 12
     const base = 'Stock: Ten medicines were counted, none different.\n'
         'Activities: Delivery at 09:15.\n'
         'Tasks: Recount ORS is pending.\n';
-    expect(checker.check('${base}There are 12 items in total.', big).isOk, isTrue);
     expect(checker.check('${base}There are 10 stock rows.', big).isOk, isTrue);
-    final r = checker.check('${base}There are 13 items in total.', big);
+    final r = checker.check('${base}There are 12 items in total.', big);
     expect(r.isOk, isFalse);
-    expect(r.problems.join(), contains('13'));
+    expect(r.problems.join(), contains('12'));
   });
 
-  test('row-count ceiling for the small payload is 2', () {
-    expect(ReplyChecker.rowCeiling(payload()), 2);
+  test('a normal day: invented quantity 30 is rejected, counting 20 rows is fine', () {
+    final day = normalDayPayload();
+    expect(ReplyChecker.rowCeiling(day), 20); // the total would be 35
+    const base = 'Stock: Paracetamol expected 48, counted 48.\n'
+        'Activities: Delivery at 09:15.\n'
+        'Tasks: Recount ORS is pending.\n';
+    expect(checker.check('${base}20 stock rows were counted.', day).isOk, isTrue);
+    final r = checker.check(base.replaceFirst('counted 48', 'counted 30'), day);
+    expect(r.isOk, isFalse);
+    expect(r.problems.join(), contains('30'));
+  });
+
+  test('row-count ceiling for the small payload is 1', () {
+    expect(ReplyChecker.rowCeiling(payload()), 1);
   });
 
   test('list numbering is not treated as a quantity', () {
