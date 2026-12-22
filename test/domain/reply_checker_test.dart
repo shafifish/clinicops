@@ -18,6 +18,30 @@ AiPayload payload([AiLanguage lang = AiLanguage.english]) =>
       ],
     );
 
+// A fuller day: 10 stock rows, 1 activity, 1 task. The total is 12 rows but the
+// largest section is only 10, so a check that used the largest section would
+// get this wrong. No number in the data is 12 or 13 (the date is 14 Nov).
+AiPayload bigPayload() => const AiPayloadBuilder().build(
+      kind: ReportKind.daily,
+      date: DateTime(2026, 11, 14),
+      language: AiLanguage.english,
+      stock: [
+        for (var i = 0; i < 10; i++)
+          {
+            'medicine': 'Medicine ${String.fromCharCode(65 + i)}',
+            'expected': 100 + i * 10,
+            'counted': 100 + i * 10,
+            'difference': 0,
+          },
+      ],
+      activities: [
+        {'time': '09:15', 'type': 'Delivery', 'description': 'Boxes checked'}
+      ],
+      tasks: [
+        {'title': 'Recount ORS', 'status': 'Pending', 'due': '2026-11-18', 'priority': 'High'}
+      ],
+    );
+
 void main() {
   const checker = ReplyChecker();
 
@@ -54,6 +78,23 @@ void main() {
     const invented = 'Stock: Loratadine 10mg expected 20, counted 22.\n'
         'Tasks: Recount ORS. 3 items in total.';
     expect(checker.check(invented, payload()).isOk, isFalse);
+  });
+
+  test('row-count ceiling is the total of all three sections, not the largest', () {
+    final big = bigPayload();
+    expect(ReplyChecker.rowCeiling(big), 12); // 10 + 1 + 1, the largest section is only 10
+    const base = 'Stock: Ten medicines were counted, none different.\n'
+        'Activities: Delivery at 09:15.\n'
+        'Tasks: Recount ORS is pending.\n';
+    expect(checker.check('${base}There are 12 items in total.', big).isOk, isTrue);
+    expect(checker.check('${base}There are 10 stock rows.', big).isOk, isTrue);
+    final r = checker.check('${base}There are 13 items in total.', big);
+    expect(r.isOk, isFalse);
+    expect(r.problems.join(), contains('13'));
+  });
+
+  test('row-count ceiling for the small payload is 2', () {
+    expect(ReplyChecker.rowCeiling(payload()), 2);
   });
 
   test('list numbering is not treated as a quantity', () {

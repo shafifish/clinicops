@@ -66,16 +66,21 @@ class ReplyChecker {
         : ReplyCheckResult.rejected(problems);
   }
 
+  /// Highest whole number a reply may use just for counting the records:
+  /// the TOTAL rows across all three sections (stock + activities + tasks),
+  /// not the largest section. The Cloud Function's rowCeiling() must give the
+  /// same answer, or the app and the server will disagree about what is valid.
+  static int rowCeiling(AiPayload payload) =>
+      payload.stock.length + payload.activities.length + payload.tasks.length;
+
   /// Whole numbers in [reply] that do not appear in the payload.
   /// List markers like "1." at the start of a line are ignored. Counting the
   /// rows is allowed ("3 tasks are still open"), so every whole number from 0
-  /// up to the number of rows sent is accepted too.
+  /// up to [rowCeiling] is accepted too.
   List<int> unsupportedNumbers(String reply, AiPayload payload) {
-    final rowCount =
-        payload.stock.length + payload.activities.length + payload.tasks.length;
     final allowed = <int>{
       ...payload.numbersInPayload(),
-      for (var n = 0; n <= rowCount; n++) n,
+      for (var n = 0; n <= rowCeiling(payload); n++) n,
     };
     final cleaned = reply.replaceAll(RegExp(r'^\s*\d+[.)]\s', multiLine: true), '');
     final bad = <int>[];
