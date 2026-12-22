@@ -64,7 +64,10 @@ class DraftController {
     );
     if (payload.isEmpty) return const DraftResult(DraftOutcome.noRecords);
 
-    if (!quota.tryConsume(userId, today())) {
+    // The request is reserved first and given back if no usable draft comes
+    // out, so only successful drafts count towards the daily limit.
+    final day = today();
+    if (!quota.tryConsume(userId, day)) {
       return const DraftResult(DraftOutcome.limitReached);
     }
 
@@ -72,14 +75,17 @@ class DraftController {
     try {
       reply = await service.generate(payload).timeout(timeout);
     } on TimeoutException {
+      quota.release(userId, day);
       return const DraftResult(DraftOutcome.serviceFailed,
           problems: ['Timed out']);
     } catch (e) {
+      quota.release(userId, day);
       return DraftResult(DraftOutcome.serviceFailed, problems: ['$e']);
     }
 
     final verdict = checker.check(reply, payload);
     if (!verdict.isOk) {
+      quota.release(userId, day);
       return DraftResult(DraftOutcome.invalidReply, problems: verdict.problems);
     }
 

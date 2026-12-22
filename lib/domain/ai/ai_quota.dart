@@ -1,6 +1,7 @@
-/// Client-side mirror of the daily AI limit (NFR13, FR-SUS-02): 20 requests
+/// Client-side mirror of the daily AI limit (NFR13, FR-SUS-02): 20 drafts
 /// per user per day. The Cloud Function must enforce the real limit; this
-/// only avoids pointless calls. Regenerate counts as a request.
+/// only avoids pointless calls. Regenerate counts as a request, but a request
+/// that fails is given back with [release], like on the server.
 class AiQuota {
   AiQuota({this.dailyLimit = 20, Map<String, int>? seed})
       : _used = {...?seed};
@@ -25,5 +26,13 @@ class AiQuota {
     if (!canRequest(userId, day)) return false;
     _used[_key(userId, day)] = used(userId, day) + 1;
     return true;
+  }
+
+  /// Gives one request back, for example when the AI failed or its reply was
+  /// rejected. The counter never goes below zero.
+  void release(String userId, DateTime day) {
+    final key = _key(userId, day);
+    final n = _used[key] ?? 0;
+    if (n > 0) _used[key] = n - 1;
   }
 }

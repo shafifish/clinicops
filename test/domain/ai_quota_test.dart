@@ -19,6 +19,14 @@ void main() {
     expect(q.canRequest('siti', day), isFalse);
   });
 
+  test('release gives a request back and never goes below zero', () {
+    final q = AiQuota(seed: {'siti|2026-11-14': 1});
+    q.release('siti', day);
+    expect(q.used('siti', day), 0);
+    q.release('siti', day);
+    expect(q.used('siti', day), 0);
+  });
+
   test('limit is per user and per day', () {
     final q = AiQuota(seed: {'siti|2026-11-14': 20});
     expect(q.canRequest('aminah', day), isTrue);
