@@ -80,6 +80,26 @@ void main() {
     expect(c.current, isNull);
   });
 
+  test('only successful drafts use the daily limit: failures are given back',
+      () async {
+    final day = DateTime(2026, 11, 14);
+    final quota = AiQuota();
+
+    final failing = FakeAiService(okReply)..error = Exception('offline');
+    await ask(make(failing, quota: quota));
+    expect(quota.used('siti', day), 0);
+
+    final slow = FakeAiService(okReply)..delay = const Duration(milliseconds: 200);
+    await ask(make(slow, quota: quota, timeout: const Duration(milliseconds: 20)));
+    expect(quota.used('siti', day), 0);
+
+    await ask(make(FakeAiService(''), quota: quota));
+    expect(quota.used('siti', day), 0);
+
+    await ask(make(FakeAiService(okReply), quota: quota));
+    expect(quota.used('siti', day), 1);
+  });
+
   test('payload sent to the service has no extra fields (NFR12)', () async {
     final ai = FakeAiService(okReply);
     await ask(make(ai), s: [
