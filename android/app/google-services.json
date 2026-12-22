@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "412565694599",
+    "project_id": "clinicops-a7aa2",
+    "storage_bucket": "clinicops-a7aa2.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:412565694599:android:37e2d38810587beecbf022",
+        "android_client_info": {
+          "package_name": "com.example.clinicops"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAecBJXGtxnjl6YVUdP9UkNaO0f61he3Yg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

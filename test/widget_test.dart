@@ -1,20 +1,27 @@
+
 import 'package:clinicops/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+bool _signedOut() => false;
+
 void main() {
-  testWidgets('login screen shows and signs in to the dashboard', (
+  testWidgets('login screen displays and validates empty credentials', (
     tester,
   ) async {
-    await tester.pumpWidget(const ClinicOpsApp());
+    await tester.pumpWidget(
+      ClinicOpsApp(isAuthenticated: _signedOut),
+    );
 
     expect(find.text('ClinicOps'), findsOneWidget);
     expect(find.text('Klinik Naluri'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
-    await tester.pumpAndSettle();
+    await tester.pump();
 
-    expect(find.text('Dashboard'), findsOneWidget);
-    expect(find.textContaining('Good morning'), findsOneWidget);
+    expect(
+      find.text('Enter your email and password'),
+      findsOneWidget,
+    );
   });
 }
