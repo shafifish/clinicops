@@ -27,6 +27,7 @@ AppServices _services(
   FakeAiService ai, {
   InMemoryReportRepository? repository,
   AiQuota? quota,
+  String Function()? approverName,
 }) {
   final repo = repository ?? InMemoryReportRepository();
   return AppServices(
@@ -34,6 +35,7 @@ AppServices _services(
     repository: repo,
     approvals: ApprovalService(repo),
     quota: quota ?? AiQuota(),
+    approverNameProvider: approverName,
   );
 }
 
@@ -116,6 +118,47 @@ void main() {
     expect(saved.single.approvedBy, 'Siti');
     expect(saved.single.body, _reply);
     expect(find.byType(AiReviewScreen), findsNothing); // screen closed
+  });
+
+  testWidgets('the approver is the signed-in person, not a fixed name', (
+    tester,
+  ) async {
+    final repo = InMemoryReportRepository();
+    final services = _services(
+      FakeAiService(_reply),
+      repository: repo,
+      approverName: () => 'Aminah',
+    );
+    await _open(tester, services, _args);
+
+    await tester.tap(find.byType(CheckboxListTile));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Approve'));
+    await tester.pumpAndSettle();
+
+    final saved = await repo.listReports();
+    expect(saved.single.approvedBy, 'Aminah');
+  });
+
+  testWidgets('no approver name: approval is refused and nothing is saved', (
+    tester,
+  ) async {
+    final repo = InMemoryReportRepository();
+    final services = _services(
+      FakeAiService(_reply),
+      repository: repo,
+      approverName: () => '   ',
+    );
+    await _open(tester, services, _args);
+
+    await tester.tap(find.byType(CheckboxListTile));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Approve'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Your name is missing'), findsOneWidget);
+    expect(find.byType(AiReviewScreen), findsOneWidget);
+    expect(await repo.listReports(), isEmpty);
   });
 
   testWidgets('the edited text is what gets approved', (tester) async {

@@ -16,33 +16,56 @@ class AppServices {
     required this.repository,
     required this.approvals,
     required this.quota,
-    this.userId = 'demo-user',
-    this.approverName = AppData.currentUser,
-  });
+    String Function()? userIdProvider,
+    String Function()? approverNameProvider,
+  })  : _userId = userIdProvider ?? _demoUserId,
+        _approverName = approverNameProvider ?? _demoApproverName;
 
   final AiService aiService;
   final ReportRepository repository;
   final ApprovalService approvals;
   final AiQuota quota;
-  final String userId;
-  final String approverName;
+  final String Function() _userId;
+  final String Function() _approverName;
 
-  /// The day the prototype data (data.dart) belongs to.
-  static final DateTime reportDate = DateTime(2026, 11, 14);
+  /// Who is signed in right now. Read each time, so it follows sign-in and
+  /// sign-out. Used for the daily AI limit.
+  String get userId => _userId();
 
-  /// Prototype setup: in-memory reports and the offline demo "AI".
-  factory AppServices.demo() {
+  /// Name saved as the approver of a report (FR13). An empty name makes
+  /// ApprovalService refuse the approval.
+  String get approverName => _approverName();
+
+  static String _demoUserId() => 'demo-user';
+  static String _demoApproverName() => AppData.currentUser;
+
+  /// The date a new report or handover is for: today.
+  static DateTime get reportDate => DateTime.now();
+
+  /// In-memory reports and the offline demo "AI". main.dart passes the
+  /// signed-in user (Firebase Auth); tests and the demo use fixed names.
+  factory AppServices.demo({
+    String Function()? userId,
+    String Function()? approverName,
+  }) {
     final repository = InMemoryReportRepository(_seedReports());
     return AppServices(
       aiService: const DemoAiService(),
       repository: repository,
       approvals: ApprovalService(repository),
       quota: AiQuota(),
+      userIdProvider: userId,
+      approverNameProvider: approverName,
     );
   }
 
-  /// Used by main.dart. Tests replace it before building the app.
+  /// Used by main.dart. Tests that touch it call reset() afterwards.
   static AppServices instance = AppServices.demo();
+
+  /// Puts back the plain demo setup.
+  static void reset() {
+    instance = AppServices.demo();
+  }
 
   static List<Report> _seedReports() => [
         Report(

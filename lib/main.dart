@@ -23,7 +23,25 @@ Future<void> main() async {
     options: DefaultFirebaseOptions.currentPlatform,
   );
 
+  // The approver and the AI limit follow whoever is signed in (FR13, NFR13).
+  AppServices.instance = AppServices.demo(
+    userId: _signedInUserId,
+    approverName: _signedInName,
+  );
+
   runApp(const ClinicOpsApp());
+}
+
+String _signedInUserId() =>
+    FirebaseAuth.instance.currentUser?.uid ?? 'unknown-user';
+
+/// Display name if the account has one, otherwise the email. Empty when
+/// nobody is signed in, which stops an approval instead of saving a wrong name.
+String _signedInName() {
+  final user = FirebaseAuth.instance.currentUser;
+  final name = user?.displayName?.trim();
+  if (name != null && name.isNotEmpty) return name;
+  return user?.email?.trim() ?? '';
 }
 
 class ClinicOpsApp extends StatelessWidget {
