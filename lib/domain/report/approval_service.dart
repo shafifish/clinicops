@@ -28,12 +28,13 @@ class ApprovalService {
   /// [finalText] is the staff member's edited text. [confirmed] is the
   /// "I checked this" confirmation step (WT-10).
   Future<ApprovalResult> approve({
-    required AiDraft draft,
-    required String finalText,
-    required String approverName,
-    required bool confirmed,
-    required DateTime now,
-  }) async {
+  required AiDraft draft,
+  required String finalText,
+  required String approverName,
+  required bool confirmed,
+  required DateTime now,
+  String? createdBy,
+}) async {
     if (_approved.containsKey(draft.id)) {
       return ApprovalResult(
         ApprovalOutcome.alreadyApproved,
@@ -55,15 +56,16 @@ class ApprovalService {
 
     _inFlight.add(draft.id);
     final report = Report(
-      id: 'rpt-${draft.id}',
-      kind: draft.kind,
-      date: draft.date,
-      type: ReportType.aiAssisted,
-      status: ReportStatus.approved,
-      body: finalText.trim(),
-      approvedBy: approver,
-      approvedAt: now,
-    );
+  id: 'rpt-${draft.id}',
+  kind: draft.kind,
+  date: draft.date,
+  type: ReportType.aiAssisted,
+  status: ReportStatus.approved,
+  body: finalText.trim(),
+  createdBy: createdBy,
+  approvedBy: approver,
+  approvedAt: now,
+);
     try {
       await repository.saveApproved(report);
     } catch (_) {

@@ -1,4 +1,3 @@
-
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
@@ -20,16 +19,14 @@ import 'services/handover_service.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
   // The approver and the AI limit follow whoever is signed in (FR13, NFR13).
-  AppServices.instance = AppServices.demo(
-  userId: _signedInUserId,
-  approverName: _signedInName,
-  handoverService: HandoverService(),
-);
+  AppServices.instance = AppServices.production(
+    userId: _signedInUserId,
+    approverName: _signedInName,
+    handoverService: HandoverService(),
+  );
 
   runApp(const ClinicOpsApp());
 }
@@ -47,10 +44,7 @@ String _signedInName() {
 }
 
 class ClinicOpsApp extends StatelessWidget {
-  const ClinicOpsApp({
-    super.key,
-    this.isAuthenticated,
-  });
+  const ClinicOpsApp({super.key, this.isAuthenticated});
 
   final bool Function()? isAuthenticated;
 
@@ -63,9 +57,7 @@ class ClinicOpsApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
           useMaterial3: true,
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xFF00695C),
-          ),
+          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF00695C)),
           inputDecorationTheme: const InputDecorationTheme(
             border: OutlineInputBorder(),
             isDense: true,
@@ -73,7 +65,8 @@ class ClinicOpsApp extends StatelessWidget {
         ),
         initialRoute: AppRoutes.login,
         onGenerateRoute: (settings) {
-          final authenticated = isAuthenticated?.call() ??
+          final authenticated =
+              isAuthenticated?.call() ??
               (FirebaseAuth.instance.currentUser != null);
 
           final routeName = settings.name;

@@ -5,6 +5,7 @@ import 'domain/report/approval_service.dart';
 import 'domain/report/report.dart';
 import 'domain/report/report_repository.dart';
 import 'repositories/in_memory_report_repository.dart';
+import 'repositories/firestore_report_repository.dart';
 import 'services/ai_service.dart';
 import 'services/demo_ai_service.dart';
 import 'services/handover_service.dart';
@@ -46,6 +47,24 @@ class AppServices {
     HandoverService? handoverService,
   }) {
     final repository = InMemoryReportRepository(_seedReports());
+
+    return AppServices(
+      aiService: const DemoAiService(),
+      repository: repository,
+      approvals: ApprovalService(repository),
+      quota: AiQuota(),
+      handoverService: handoverService,
+      userIdProvider: userId,
+      approverNameProvider: approverName,
+    );
+  }
+
+  factory AppServices.production({
+    String Function()? userId,
+    String Function()? approverName,
+    HandoverService? handoverService,
+  }) {
+    final repository = FirestoreReportRepository();
 
     return AppServices(
       aiService: const DemoAiService(),
