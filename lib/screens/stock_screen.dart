@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_services.dart';
 import '../data.dart';
+import '../domain/stock/stock_history_repository.dart';
 import '../domain/stock/stock_session.dart';
 import '../widgets/app_nav.dart';
 
@@ -145,7 +146,7 @@ class _StockScreenState extends State<StockScreen> {
   /// FR4. Reads saved sessions through AppServices.stockHistory, so the
   /// in-memory demo source and Firestore both work without changing this.
   Widget _buildHistoryTab() {
-    return StreamBuilder<List<StockSessionSummary>>(
+    return StreamBuilder<StockHistoryPage>(
       stream: AppServices.instance.stockHistory.watchSessions(),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
@@ -158,12 +159,16 @@ class _StockScreenState extends State<StockScreen> {
           return const Center(child: CircularProgressIndicator());
         }
 
-        final all = snapshot.data!;
+        final page = snapshot.data!;
+        final all = page.sessions;
         final sessions = applyFilter(all, _historyFilter);
 
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            // FR4 offline exception: cached sessions stay readable, but the
+            // staff member is told the list may be out of date.
+            if (page.fromCache) const _OfflineBanner(),
             Wrap(
               spacing: 8,
               children: [
@@ -210,7 +215,7 @@ class _StockScreenState extends State<StockScreen> {
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
         title: Text(_formatDate(session.date)),
-        subtitle: Text('${_recordedBy(session)} - '
+        subtitle: Text('Started by ${_recordedBy(session)} - '
             '${session.itemCount} items counted'),
         trailing: Text(
           session.discrepancySummary,
@@ -259,7 +264,7 @@ class _StockScreenState extends State<StockScreen> {
                 _formatDate(session.date),
                 style: Theme.of(context).textTheme.titleLarge,
               ),
-              Text('Counted by ${_recordedBy(session)}'),
+              Text('Session started by ${_recordedBy(session)}'),
               const Divider(height: 24),
               const Row(
                 children: [
@@ -282,6 +287,40 @@ class _StockScreenState extends State<StockScreen> {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+/// Shown above the history when Firestore answered from its cache, which
+/// is what happens with no connection (FR4 offline exception).
+class _OfflineBanner extends StatelessWidget {
+  const _OfflineBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: colors.secondaryContainer,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.cloud_off, size: 18, color: colors.onSecondaryContainer),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Offline. Showing saved sessions, which may be out of date.',
+              style: TextStyle(
+                fontSize: 12,
+                color: colors.onSecondaryContainer,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

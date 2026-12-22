@@ -3,8 +3,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../domain/stock/stock_history_repository.dart';
 import '../domain/stock/stock_session.dart';
 
-/// Reads the sessions Fadzilah's StockService writes (FR1 to FR3) and turns
-/// them into the plain FR4 history models.
+/// Reads the sessions StockService writes (FR1 to FR3) and turns them into
+/// the plain FR4 history models.
 ///
 /// Only sessions marked `finished` appear. Drafts stay out of history, which
 /// is what StockService.finishSession means by "moves the session to history".
@@ -18,14 +18,23 @@ class FirestoreStockHistoryRepository implements StockHistoryRepository {
       _db.collection('stockCountSessions');
 
   @override
-  Stream<List<StockSessionSummary>> watchSessions() {
+  Stream<StockHistoryPage> watchSessions() {
     // Equality filter only, with the ordering done in Dart by newestFirst.
     // An orderBy here would need a composite index in Firestore, which the
     // team cannot deploy on the Spark plan setup (C9, A9).
     return _sessions
         .where('status', isEqualTo: 'finished')
         .snapshots()
-        .map((snap) => newestFirst(snap.docs.map(_toSummary)))
+        .map(
+          (snap) => StockHistoryPage(
+            sessions: newestFirst(
+              snap.docs.map((d) => stockSummaryFromMap(d.id, d.data())),
+            ),
+            // Firestore serves the cache when it cannot reach the server, so
+            // this is the offline case in FR4's exceptions.
+            fromCache: snap.metadata.isFromCache,
+          ),
+        )
         .handleError(
           (Object e) => throw StockHistoryException(
             'Could not load stock-count history: $e',
@@ -41,41 +50,37 @@ class FirestoreStockHistoryRepository implements StockHistoryRepository {
           .collection('counts')
           .orderBy('medicineName')
           .get();
-      return snap.docs.map(_toLine).toList();
+      return snap.docs.map((d) => stockLineFromMap(d.data())).toList();
     } on Exception catch (e) {
       throw StockHistoryException('Could not load this session: $e');
     }
   }
+}
 
-  StockSessionSummary _toSummary(
-    QueryDocumentSnapshot<Map<String, dynamic>> doc,
-  ) {
-    final data = doc.data();
-    return StockSessionSummary(
-      id: doc.id,
-      date: _readDate(data['sessionDate']),
-      recordedBy: (data['createdBy'] as String?) ?? '',
-      itemCount: (data['itemCount'] as num?)?.toInt() ?? 0,
-      discrepancyCount: (data['discrepancyCount'] as num?)?.toInt() ?? 0,
-    );
-  }
+/// Field mapping, kept as plain functions on a Map so it can be tested
+/// without a Firestore instance or a fake Firestore package.
+StockSessionSummary stockSummaryFromMap(String id, Map<String, Object?> data) {
+  return StockSessionSummary(
+    id: id,
+    date: stockDateFromValue(data['sessionDate']),
+    recordedBy: (data['createdBy'] as String?) ?? '',
+    itemCount: (data['itemCount'] as num?)?.toInt() ?? 0,
+    discrepancyCount: (data['discrepancyCount'] as num?)?.toInt() ?? 0,
+  );
+}
 
-  StockSessionLine _toLine(
-    QueryDocumentSnapshot<Map<String, dynamic>> doc,
-  ) {
-    final data = doc.data();
-    return StockSessionLine(
-      medicineName: (data['medicineName'] as String?) ?? '',
-      expectedQuantity: (data['expectedQuantity'] as num?)?.toInt() ?? 0,
-      countedQuantity: (data['countedQuantity'] as num?)?.toInt() ?? 0,
-    );
-  }
+StockSessionLine stockLineFromMap(Map<String, Object?> data) {
+  return StockSessionLine(
+    medicineName: (data['medicineName'] as String?) ?? '',
+    expectedQuantity: (data['expectedQuantity'] as num?)?.toInt() ?? 0,
+    countedQuantity: (data['countedQuantity'] as num?)?.toInt() ?? 0,
+  );
+}
 
-  /// A server timestamp is null for the moment between writing and the server
-  /// filling it in, so fall back rather than crashing the list.
-  static DateTime _readDate(Object? value) {
-    if (value is Timestamp) return value.toDate();
-    if (value is DateTime) return value;
-    return DateTime.fromMillisecondsSinceEpoch(0);
-  }
+/// A server timestamp is null for the moment between writing and the server
+/// filling it in, so fall back rather than crashing the list.
+DateTime stockDateFromValue(Object? value) {
+  if (value is Timestamp) return value.toDate();
+  if (value is DateTime) return value;
+  return DateTime.fromMillisecondsSinceEpoch(0);
 }

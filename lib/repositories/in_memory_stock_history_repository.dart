@@ -6,11 +6,15 @@ class InMemoryStockHistoryRepository implements StockHistoryRepository {
   InMemoryStockHistoryRepository({
     List<StockSessionSummary> sessions = const [],
     Map<String, List<StockSessionLine>> lines = const {},
+    this.fromCache = false,
   })  : _sessions = List.of(sessions),
         _lines = Map.of(lines);
 
   final List<StockSessionSummary> _sessions;
   final Map<String, List<StockSessionLine>> _lines;
+
+  /// Lets a test drive the offline indicator without a real connection.
+  final bool fromCache;
 
   /// Set to make the next call fail, so error states can be tested.
   bool failNextWatch = false;
@@ -20,14 +24,16 @@ class InMemoryStockHistoryRepository implements StockHistoryRepository {
   final List<String> lineCalls = [];
 
   @override
-  Stream<List<StockSessionSummary>> watchSessions() {
+  Stream<StockHistoryPage> watchSessions() {
     if (failNextWatch) {
       failNextWatch = false;
       return Stream.error(
         const StockHistoryException('Could not load stock-count history'),
       );
     }
-    return Stream.value(newestFirst(_sessions));
+    return Stream.value(
+      StockHistoryPage(sessions: newestFirst(_sessions), fromCache: fromCache),
+    );
   }
 
   @override

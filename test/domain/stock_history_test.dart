@@ -1,5 +1,6 @@
 import 'package:clinicops/domain/stock/stock_history_repository.dart';
 import 'package:clinicops/domain/stock/stock_session.dart';
+import 'package:clinicops/repositories/firestore_stock_history_repository.dart';
 import 'package:clinicops/repositories/in_memory_stock_history_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -52,13 +53,13 @@ void main() {
       final repo = InMemoryStockHistoryRepository(
         sessions: [s('a', 20), s('c', 22), s('b', 21)],
       );
-      final out = await repo.watchSessions().first;
-      expect(out.map((x) => x.id), ['c', 'b', 'a']);
+      final page = await repo.watchSessions().first;
+      expect(page.sessions.map((x) => x.id), ['c', 'b', 'a']);
     });
 
-    test('an empty history returns an empty list, not an error', () async {
-      final repo = InMemoryStockHistoryRepository();
-      expect(await repo.watchSessions().first, isEmpty);
+    test('an empty history is empty, not an error', () async {
+      final page = await InMemoryStockHistoryRepository().watchSessions().first;
+      expect(page.isEmpty, isTrue);
     });
 
     test('lines come back for the session asked for', () async {
@@ -94,6 +95,80 @@ void main() {
     test('the watch error path surfaces too', () {
       final repo = InMemoryStockHistoryRepository()..failNextWatch = true;
       expect(repo.watchSessions(), emitsError(isA<StockHistoryException>()));
+    });
+  });
+
+  group('offline flag (FR4 offline exception)', () {
+    test('server data is not flagged as cached', () async {
+      final page =
+          await InMemoryStockHistoryRepository(sessions: [s('a', 20)])
+              .watchSessions()
+              .first;
+      expect(page.fromCache, isFalse);
+    });
+
+    test('cached data is flagged, and the sessions still come through',
+        () async {
+      final page = await InMemoryStockHistoryRepository(
+        sessions: [s('a', 20)],
+        fromCache: true,
+      ).watchSessions().first;
+      expect(page.fromCache, isTrue);
+      expect(page.sessions, hasLength(1),
+          reason: 'offline shows cached sessions, it does not hide them');
+    });
+  });
+
+  group('Firestore field mapping', () {
+    test('reads a finished session document', () {
+      final out = stockSummaryFromMap('sess-1', {
+        'createdBy': 'uid-siti',
+        'status': 'finished',
+        'sessionDate': DateTime(2026, 12, 20),
+        'itemCount': 12,
+        'discrepancyCount': 3,
+      });
+      expect(out.id, 'sess-1');
+      expect(out.recordedBy, 'uid-siti');
+      expect(out.date, DateTime(2026, 12, 20));
+      expect(out.itemCount, 12);
+      expect(out.discrepancyCount, 3);
+      expect(out.discrepancySummary, '3 of 12 differ');
+    });
+
+    test('a document missing fields does not crash the list', () {
+      final out = stockSummaryFromMap('sess-2', const {});
+      expect(out.recordedBy, '');
+      expect(out.itemCount, 0);
+      expect(out.discrepancyCount, 0);
+    });
+
+    test('a pending server timestamp falls back instead of throwing', () {
+      expect(stockDateFromValue(null), DateTime.fromMillisecondsSinceEpoch(0));
+    });
+
+    test('reads a count document', () {
+      final line = stockLineFromMap(const {
+        'medicineName': 'Loratadine 10mg',
+        'expectedQuantity': 25,
+        'countedQuantity': 23,
+        'difference': -2,
+        'status': 'short',
+      });
+      expect(line.medicineName, 'Loratadine 10mg');
+      expect(line.difference, -2);
+      expect(line.statusLabel, 'Short');
+    });
+
+    test('the difference is recomputed, not trusted from the document', () {
+      final line = stockLineFromMap(const {
+        'medicineName': 'Paracetamol',
+        'expectedQuantity': 100,
+        'countedQuantity': 90,
+        'difference': 999,
+      });
+      expect(line.difference, -10,
+          reason: 'C8: stock calculations use application logic');
     });
   });
 }
