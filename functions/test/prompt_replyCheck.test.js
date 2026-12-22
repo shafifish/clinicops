@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const { validatePayload } = require('../src/validatePayload');
 const { buildPrompt, isNoteOnly } = require('../src/prompt');
 const { checkReply, rowCeiling } = require('../src/replyCheck');
-const { dailyPayload, bigDailyPayload, GOOD_DAILY } = require('./helpers');
+const { dailyPayload, bigDailyPayload, normalDayPayload, GOOD_DAILY } = require('./helpers');
 
 const p = () => validatePayload(dailyPayload()).payload;
 
@@ -48,25 +48,35 @@ test('list numbering is not treated as a quantity', () => {
 });
 
 test('counting the rows is allowed, other invented numbers are not (NFR4)', () => {
-  // dailyPayload has 3 rows (1 stock, 1 activity, 1 task); 3 is not in the data
-  assert.ok(checkReply(GOOD_DAILY + '\nThere are 3 items in total.', p()).ok);
-  assert.ok(checkReply(GOOD_DAILY + '\nThere are 2 open tasks and 0 overdue.', p()).ok);
-  const r = checkReply(GOOD_DAILY + '\nThere are 4 items in total.', p());
+  // dailyPayload has 1 stock, 1 activity, 1 task; the largest section is 1.
+  // 3 and 4 are not in the data.
+  assert.ok(checkReply(GOOD_DAILY + '\nThere is 1 open task and 0 overdue.', p()).ok);
+  const r = checkReply(GOOD_DAILY + '\nThere are 3 items in total.', p());
   assert.ok(!r.ok);
-  assert.ok(r.problems.some((x) => x.includes('4')));
+  assert.ok(r.problems.some((x) => x.includes('3')));
+  assert.ok(!checkReply(GOOD_DAILY + '\nThere are 4 items in total.', p()).ok);
 });
 
-test('row-count ceiling is the total of all three sections, not the largest (NFR4)', () => {
+test('row-count ceiling is the largest section, not the total (NFR4)', () => {
   const big = validatePayload(bigDailyPayload()).payload;
-  assert.strictEqual(rowCeiling(big), 12); // 10 + 1 + 1, the largest section is only 10
+  assert.strictEqual(rowCeiling(big), 10); // largest section; the total would be 12
   const base = 'Stock\nTen medicines counted, none different.\nActivities\n09:15 Delivery.\nTasks\nRecount ORS is pending.';
-  assert.ok(checkReply(base + '\nThere are 12 items in total.', big).ok); // 12 is above the largest section
   assert.ok(checkReply(base + '\nThere are 10 stock rows.', big).ok);
-  const r = checkReply(base + '\nThere are 13 items in total.', big);
+  const r = checkReply(base + '\nThere are 12 items in total.', big);
   assert.ok(!r.ok);
-  assert.ok(r.problems.some((x) => x.includes('13')));
+  assert.ok(r.problems.some((x) => x.includes('12')));
 });
 
-test('row-count ceiling for the small payload is 3', () => {
-  assert.strictEqual(rowCeiling(p()), 3);
+test('a normal day: invented quantity 30 is rejected, counting 20 rows is fine', () => {
+  const day = validatePayload(normalDayPayload()).payload;
+  assert.strictEqual(rowCeiling(day), 20); // the total would be 35
+  const base = 'Stock\nParacetamol expected 48, counted 48.\nActivities\n09:15 Delivery.\nTasks\nRecount ORS is pending.';
+  assert.ok(checkReply(base + '\n20 stock rows were counted.', day).ok);
+  const bad = checkReply(base.replace('counted 48', 'counted 30'), day);
+  assert.ok(!bad.ok);
+  assert.ok(bad.problems.some((x) => x.includes('30')));
+});
+
+test('row-count ceiling for the small payload is 1', () => {
+  assert.strictEqual(rowCeiling(p()), 1);
 });

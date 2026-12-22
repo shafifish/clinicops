@@ -11,11 +11,13 @@ function numbersIn(value, found) {
 
 /**
  * Highest whole number a reply may use just for counting the records: the
- * TOTAL rows across all three sections (stock + activities + tasks), not the
- * largest section. The app's ReplyChecker.rowCeiling must give the same answer.
+ * size of the LARGEST section (stock, activities or tasks), not the total.
+ * The total would let far too many invented quantities through (a day with 20
+ * stock rows, 5 activities and 10 tasks would allow every number up to 35).
+ * The app's ReplyChecker.rowCeiling must give the same answer.
  */
 function rowCeiling(p) {
-  return p.stock.length + p.activities.length + p.tasks.length;
+  return Math.max(p.stock.length, p.activities.length, p.tasks.length);
 }
 
 /**
@@ -47,9 +49,8 @@ function checkReply(reply, p) {
   const allowed = new Set();
   numbersIn({ date: p.date, stock: p.stock, activities: p.activities, tasks: p.tasks, note: p.note }, allowed);
   // A summary may count the rows it was given ("3 tasks are still open"), so
-  // whole numbers from 0 up to the total number of rows (all three sections
-  // added together) are allowed too. Any other number that is not in the
-  // records is still rejected (NFR4).
+  // whole numbers from 0 up to the size of the largest section are allowed
+  // too. Any other number that is not in the records is still rejected (NFR4).
   for (let n = 0; n <= rowCeiling(p); n += 1) allowed.add(n);
   const cleaned = text.replace(/^\s*\d+[.)]\s/gm, '');
   const bad = [];
