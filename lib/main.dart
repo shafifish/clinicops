@@ -1,4 +1,3 @@
-
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,21 +14,43 @@ import 'screens/report_history_screen.dart';
 import 'screens/reports_screen.dart';
 import 'screens/stock_screen.dart';
 import 'screens/tasks_screen.dart';
+import 'services/ai_service.dart';
+import 'services/cloud_ai_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
   // The approver and the AI limit follow whoever is signed in (FR13, NFR13).
   AppServices.instance = AppServices.demo(
     userId: _signedInUserId,
     approverName: _signedInName,
+    aiService: _aiServiceForThisRun(),
   );
 
   runApp(const ClinicOpsApp());
+}
+
+/// The real AI (the Cloud Function) is used only when the run says where the
+/// Firebase emulator is, for example:
+///   flutter run -d windows --dart-define=FUNCTIONS_EMULATOR_HOST=127.0.0.1
+///   flutter run -d EMULATOR_ID --dart-define=FUNCTIONS_EMULATOR_HOST=10.0.2.2
+/// Without it the offline demo is used, so everyone else's runs and the tests
+/// are unchanged. Returns null for the demo.
+AiService? _aiServiceForThisRun() {
+  const host = String.fromEnvironment('FUNCTIONS_EMULATOR_HOST');
+  if (host.isEmpty) return null;
+  return CloudAiService(
+    endpoint: CloudAiService.emulatorEndpoint(
+      host: host,
+      projectId: Firebase.app().options.projectId,
+    ),
+    idToken: () async {
+      final user = FirebaseAuth.instance.currentUser;
+      return user == null ? null : await user.getIdToken();
+    },
+  );
 }
 
 String _signedInUserId() =>
@@ -45,10 +66,7 @@ String _signedInName() {
 }
 
 class ClinicOpsApp extends StatelessWidget {
-  const ClinicOpsApp({
-    super.key,
-    this.isAuthenticated,
-  });
+  const ClinicOpsApp({super.key, this.isAuthenticated});
 
   final bool Function()? isAuthenticated;
 
@@ -61,9 +79,7 @@ class ClinicOpsApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
           useMaterial3: true,
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xFF00695C),
-          ),
+          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF00695C)),
           inputDecorationTheme: const InputDecorationTheme(
             border: OutlineInputBorder(),
             isDense: true,
@@ -71,7 +87,8 @@ class ClinicOpsApp extends StatelessWidget {
         ),
         initialRoute: AppRoutes.login,
         onGenerateRoute: (settings) {
-          final authenticated = isAuthenticated?.call() ??
+          final authenticated =
+              isAuthenticated?.call() ??
               (FirebaseAuth.instance.currentUser != null);
 
           final routeName = settings.name;

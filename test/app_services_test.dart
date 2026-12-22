@@ -1,4 +1,5 @@
 import 'package:clinicops/app_services.dart';
+import 'package:clinicops/services/demo_ai_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -38,5 +39,11 @@ void main() {
     AppServices.instance = AppServices.demo(approverName: () => 'Someone');
     AppServices.reset();
     expect(AppServices.instance.approverName, 'Siti');
+  });
+
+  test('the offline demo AI is used unless another service is given', () {
+    expect(AppServices.demo().aiService, isA<DemoAiService>());
+    const other = DemoAiService(delay: Duration.zero);
+    expect(AppServices.demo(aiService: other).aiService, same(other));
   });
 }

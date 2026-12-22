@@ -44,13 +44,17 @@ class AppServices {
 
   /// In-memory reports and the offline demo "AI". main.dart passes the
   /// signed-in user (Firebase Auth); tests and the demo use fixed names.
+  ///
+  /// [aiService] replaces the offline demo "AI" (main.dart passes the real
+  /// Cloud Function service when the run is set up for it).
   factory AppServices.demo({
     String Function()? userId,
     String Function()? approverName,
+    AiService? aiService,
   }) {
     final repository = InMemoryReportRepository(_seedReports());
     return AppServices(
-      aiService: const DemoAiService(),
+      aiService: aiService ?? const DemoAiService(),
       repository: repository,
       approvals: ApprovalService(repository),
       quota: AiQuota(),
