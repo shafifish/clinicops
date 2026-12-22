@@ -80,6 +80,14 @@ class Task {
     return dueDay.isBefore(startOfToday);
   }
 
+  /// Overdue as of right now. For screens, which have no test clock to pass.
+  /// Tests should use [isOverdueOn] so they do not depend on today's date.
+  bool get isOverdue => isOverdueOn(DateTime.now());
+
+  /// The status as the SRS spells it, for screens that show plain text.
+  /// Saves every widget writing `task.status.label`.
+  String get statusLabel => status.label;
+
   /// Checks a draft before it is saved. Empty list means it can be saved.
   ///
   /// FR6 names a missing title or due date as the exceptions; acceptance

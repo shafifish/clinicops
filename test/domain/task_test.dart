@@ -128,6 +128,38 @@ void main() {
     });
   });
 
+  group('isOverdue, the screen-facing version (FR7)', () {
+    test('an unfinished task due a week ago is overdue now', () {
+      final t = sample(due: DateTime.now().subtract(const Duration(days: 7)));
+      expect(t.isOverdue, isTrue);
+    });
+
+    test('a done task is never overdue, whatever the date', () {
+      final t = sample(
+        due: DateTime.now().subtract(const Duration(days: 7)),
+        status: TaskStatus.done,
+      );
+      expect(t.isOverdue, isFalse);
+    });
+
+    test('a task due next week is not overdue', () {
+      final t = sample(due: DateTime.now().add(const Duration(days: 7)));
+      expect(t.isOverdue, isFalse);
+    });
+
+    test('it agrees with isOverdueOn for today', () {
+      final t = sample(due: DateTime.now().subtract(const Duration(days: 2)));
+      expect(t.isOverdue, t.isOverdueOn(DateTime.now()));
+    });
+  });
+
+  group('statusLabel', () {
+    test('prints what the handover screen would show', () {
+      expect(sample(status: TaskStatus.inProgress).statusLabel, 'In Progress');
+      expect(sample(status: TaskStatus.done).statusLabel, 'Done');
+    });
+  });
+
   group('copyWith', () {
     test('changes the status and keeps everything else', () {
       final changed = sample().copyWith(status: TaskStatus.done);
