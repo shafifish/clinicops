@@ -2,15 +2,17 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../data.dart';
+import '../app_services.dart';
+import '../domain/stock/stock_history_repository.dart';
+import '../domain/stock/stock_session.dart';
 import '../models/stock_models.dart';
-import '../services/stock_service.dart';
 import '../services/expected_stock_import_service.dart';
+import '../services/stock_service.dart';
 import '../widgets/app_nav.dart';
 
 /// UI-03 Stock Counting.
 /// Count tab = FR1 to FR3.
-/// History tab remains prototype data for FR4.
+/// History tab reads saved sessions through the FR4 repository.
 class StockScreen extends StatefulWidget {
   const StockScreen({super.key});
 
@@ -19,11 +21,12 @@ class StockScreen extends StatefulWidget {
 }
 
 class _StockScreenState extends State<StockScreen> {
+  StockHistoryFilter _historyFilter = StockHistoryFilter.all;
+
   final StockService _stockService = StockService();
   final ExpectedStockImportService _importService =
       ExpectedStockImportService();
 
-  String _historyFilter = 'All';
   late Future<String> _sessionFuture;
 
   final Map<String, TextEditingController> _controllers = {};
@@ -538,115 +541,223 @@ class _StockScreenState extends State<StockScreen> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  // ------------------------------------------------------------
-  // History tab (existing FR4 prototype)
-
+  // ---------------------------------------------------------- History tab
+  /// FR4. Reads saved sessions through AppServices.stockHistory, so the
+  /// in-memory demo source and Firestore both work without changing this.
   Widget _buildHistoryTab() {
-    final filters = ['All', 'With discrepancies'];
-    var sessions = AppData.pastSessions;
+    return StreamBuilder<StockHistoryPage>(
+      stream: AppServices.instance.stockHistory.watchSessions(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return _historyMessage(
+            'Could not load the stock-count history. Check your connection '
+            'and try again.',
+          );
+        }
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
 
-    if (_historyFilter == 'With discrepancies') {
-      sessions = sessions.where((s) => s.discrepancies > 0).toList();
-    }
+        final page = snapshot.data!;
+        final all = page.sessions;
+        final sessions = applyFilter(all, _historyFilter);
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Wrap(
-          spacing: 8,
+        return ListView(
+          padding: const EdgeInsets.all(16),
           children: [
-            for (final filter in filters)
-              ChoiceChip(
-                label: Text(filter),
-                selected: _historyFilter == filter,
-                onSelected: (_) =>
-                    setState(() => _historyFilter = filter),
-              ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        if (sessions.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 40),
-            child: Center(child: Text('No sessions in this filter')),
-          ),
-        for (final session in sessions)
-          Card(
-            margin: const EdgeInsets.only(bottom: 10),
-            child: ListTile(
-              title: Text(session.date),
-              subtitle: Text(
-                '${session.counter} - ${session.itemsCounted} items counted',
-              ),
-              trailing: Text(
-                session.discrepancies == 0
-                    ? 'No discrepancies'
-                    : '${session.discrepancies} diff',
-                style: const TextStyle(fontSize: 12),
-              ),
-              onTap: () => _openSession(session),
+            // FR4 offline exception: cached sessions stay readable, but the
+            // staff member is told the list may be out of date.
+            if (page.fromCache) const _OfflineBanner(),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final filter in StockHistoryFilter.values)
+                  ChoiceChip(
+                    label: Text(filter.label),
+                    selected: _historyFilter == filter,
+                    onSelected: (_) => setState(() => _historyFilter = filter),
+                  ),
+              ],
             ),
-          ),
-        const SizedBox(height: 8),
-        Text(
-          'Read only. Tap a session to see counted, expected and difference.',
-          style: TextStyle(
-            fontSize: 12,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ],
+            const SizedBox(height: 12),
+            if (all.isEmpty)
+              _historyMessage(
+                'No stock counts saved yet. Finish a count on the Count tab '
+                'and it will appear here.',
+              )
+            else if (sessions.isEmpty)
+              _historyMessage('No sessions with discrepancies.')
+            else
+              for (final session in sessions) _historyCard(session),
+            const SizedBox(height: 8),
+            Text(
+              'Read only. Tap a session to see counted, expected and '
+              'difference.',
+              style: TextStyle(
+                fontSize: 12,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
-  void _openSession(CountSession session) {
+  Widget _historyMessage(String message) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 40),
+        child: Center(child: Text(message, textAlign: TextAlign.center)),
+      );
+
+  Widget _historyCard(StockSessionSummary session) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        title: Text(_formatDate(session.date)),
+        subtitle: Text(
+          'Started by ${_recordedBy(session)} - '
+          '${session.itemCount} items counted',
+        ),
+        trailing: Text(
+          session.discrepancySummary,
+          style: const TextStyle(fontSize: 12),
+        ),
+        onTap: () => _openSession(session),
+      ),
+    );
+  }
+
+  String _recordedBy(StockSessionSummary session) => staffLabel(
+        session.recordedBy,
+        currentUid: AppServices.instance.userId,
+      );
+
+  static String _formatDate(DateTime date) =>
+      '${date.day.toString().padLeft(2, '0')}/'
+      '${date.month.toString().padLeft(2, '0')}/${date.year}';
+
+  void _openSession(StockSessionSummary session) {
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      builder: (context) => ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-        children: [
-          Text(
-            session.date,
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          Text('Counted by ${session.counter}'),
-          const Divider(height: 24),
-          for (final line in session.lines)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Row(
+      builder: (context) => FutureBuilder<List<StockSessionLine>>(
+        future: AppServices.instance.stockHistory.linesFor(session.id),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return const Padding(
+              padding: EdgeInsets.all(24),
+              child: Text('Could not load this session.'),
+            );
+          }
+          if (!snapshot.hasData) {
+            return const Padding(
+              padding: EdgeInsets.all(40),
+              child: Center(child: CircularProgressIndicator()),
+            );
+          }
+
+          final lines = snapshot.data!;
+          return ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            children: [
+              Text(
+                _formatDate(session.date),
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              Text('Session started by ${_recordedBy(session)}'),
+              const Divider(height: 24),
+              const Row(
                 children: [
-                  Expanded(child: Text(line.medicine)),
+                  Expanded(child: Text('Medicine')),
+                  SizedBox(width: 56, child: Text('Counted')),
+                  SizedBox(width: 56, child: Text('Expected')),
                   SizedBox(
-                    width: 48,
-                    child: Text('${line.counted ?? '-'}'),
-                  ),
-                  SizedBox(
-                    width: 48,
-                    child: Text('${line.expected}'),
-                  ),
-                  SizedBox(
-                    width: 48,
-                    child: Text(
-                      line.difference == null
-                          ? '-'
-                          : (line.difference! > 0
-                              ? '+${line.difference}'
-                              : '${line.difference}'),
-                      textAlign: TextAlign.end,
-                      style: TextStyle(
-                        fontWeight: line.difference != null &&
-                                line.difference != 0
-                            ? FontWeight.bold
-                            : FontWeight.normal,
-                      ),
-                    ),
+                    width: 56,
+                    child: Text('Diff', textAlign: TextAlign.end),
                   ),
                 ],
               ),
+              const Divider(height: 16),
+              if (lines.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Text('This session has no recorded counts.'),
+                ),
+              for (final line in lines) _LineRow(line: line),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Shown above the history when Firestore answered from its cache, which
+/// is what happens with no connection (FR4 offline exception).
+class _OfflineBanner extends StatelessWidget {
+  const _OfflineBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: colors.secondaryContainer,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.cloud_off, size: 18, color: colors.onSecondaryContainer),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Offline. Showing saved sessions, which may be out of date.',
+              style: TextStyle(
+                fontSize: 12,
+                color: colors.onSecondaryContainer,
+              ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One medicine in an opened session (FR4 criterion 2).
+class _LineRow extends StatelessWidget {
+  const _LineRow({required this.line});
+
+  final StockSessionLine line;
+
+  @override
+  Widget build(BuildContext context) {
+    final difference = line.difference;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Expanded(child: Text(line.medicineName)),
+          SizedBox(width: 56, child: Text('${line.countedQuantity}')),
+          SizedBox(width: 56, child: Text('${line.expectedQuantity}')),
+          SizedBox(
+            width: 56,
+            child: Semantics(
+              label: '${line.statusLabel}'
+                  '${line.isDiscrepancy ? ' by ${difference.abs()}' : ''}',
+              child: Text(
+                difference > 0 ? '+$difference' : '$difference',
+                textAlign: TextAlign.end,
+                style: TextStyle(
+                  fontWeight:
+                      line.isDiscrepancy ? FontWeight.bold : FontWeight.normal,
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
