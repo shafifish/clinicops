@@ -1,0 +1,50 @@
+'use strict';
+const C = require('./config');
+const { isNoteOnly } = require('./prompt');
+
+function numbersIn(value, found) {
+  if (value === null || value === undefined) return;
+  if (Array.isArray(value)) return value.forEach((v) => numbersIn(v, found));
+  if (typeof value === 'object') return Object.values(value).forEach((v) => numbersIn(v, found));
+  for (const m of String(value).matchAll(/\d+/g)) found.add(parseInt(m[0], 10));
+}
+
+/**
+ * Server-side mirror of the app's ReplyChecker: empty reply, missing headings,
+ * numbers that are not in the source data (NFR4).
+ * Returns { ok, problems }.
+ */
+function checkReply(reply, p) {
+  const problems = [];
+  const text = (reply || '').trim();
+  if (!text) return { ok: false, problems: ['Reply is empty'] };
+  const lower = text.toLowerCase();
+  const h = C.HEADINGS[p.language];
+
+  if (!isNoteOnly(p)) {
+    const need = (key, present) => {
+      if (present && !lower.includes(h[key].toLowerCase())) problems.push(`Missing section: ${h[key]}`);
+    };
+    if (p.kind === 'daily') {
+      need('stock', p.stock.length > 0);
+      need('activities', p.activities.length > 0);
+      need('tasks', p.tasks.length > 0);
+    } else {
+      need('tasks', p.tasks.length > 0);
+      need('discrepancies', p.stock.length > 0);
+    }
+  }
+
+  const allowed = new Set();
+  numbersIn({ date: p.date, stock: p.stock, activities: p.activities, tasks: p.tasks, note: p.note }, allowed);
+  const cleaned = text.replace(/^\s*\d+[.)]\s/gm, '');
+  const bad = [];
+  for (const m of cleaned.matchAll(/\d+/g)) {
+    const n = parseInt(m[0], 10);
+    if (!allowed.has(n) && !bad.includes(n)) bad.push(n);
+  }
+  if (bad.length) problems.push(`Numbers not in the records: ${bad.join(', ')}`);
+  return { ok: problems.length === 0, problems };
+}
+
+module.exports = { checkReply };

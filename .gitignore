@@ -85,3 +85,9 @@ coverage/
 *.log
 
 node_modules/
+
+functions/.secret.local
+functions/.env.local
+functions/node_modules/
+
+!functions/**/*.js
