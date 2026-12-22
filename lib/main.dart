@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'firebase_options.dart';
 import 'app_routes.dart';
 import 'app_services.dart';
+import 'repositories/firestore_stock_history_repository.dart';
 import 'screens/ai_review_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/handover_screen.dart';
@@ -25,11 +26,15 @@ Future<void> main() async {
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
   // The approver and the AI limit follow whoever is signed in (FR13, NFR13).
+
+  // The approver and the AI limit follow whoever is signed in (FR13, NFR13).
+  // Stock history reads the real sessions FR1-FR3 saves (FR4).
   AppServices.instance = AppServices.production(
     userId: _signedInUserId,
     approverName: _signedInName,
     aiService: _aiServiceForThisRun(),
     handoverService: HandoverService(),
+    stockHistory: FirestoreStockHistoryRepository(),
   );
 
   runApp(const ClinicOpsApp());
