@@ -58,10 +58,14 @@ class AppServices {
   ///
   /// [aiService] replaces the offline demo "AI" (main.dart passes the real
   /// Cloud Function service when the run is set up for it).
+  ///
+  /// [stockHistory] replaces the fictitious demo sessions (main.dart passes
+  /// FirestoreStockHistoryRepository so FR4 reads the counts FR1-FR3 saves).
   factory AppServices.demo({
     String Function()? userId,
     String Function()? approverName,
     AiService? aiService,
+    StockHistoryRepository? stockHistory,
   }) {
     final repository = InMemoryReportRepository(_seedReports());
     return AppServices(
@@ -69,7 +73,7 @@ class AppServices {
       repository: repository,
       approvals: ApprovalService(repository),
       quota: AiQuota(),
-      stockHistory: _seedHistory(),
+      stockHistory: stockHistory ?? _seedHistory(),
       userIdProvider: userId,
       approverNameProvider: approverName,
     );
