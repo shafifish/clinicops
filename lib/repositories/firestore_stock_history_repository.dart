@@ -24,7 +24,10 @@ class FirestoreStockHistoryRepository implements StockHistoryRepository {
     // team cannot deploy on the Spark plan setup (C9, A9).
     return _sessions
         .where('status', isEqualTo: 'finished')
-        .snapshots()
+        // includeMetadataChanges is needed for the offline banner. Without it
+        // Firestore only emits when documents change, so moving between cache
+        // and server with the same sessions would leave the banner stuck.
+        .snapshots(includeMetadataChanges: true)
         .map(
           (snap) => StockHistoryPage(
             sessions: newestFirst(
