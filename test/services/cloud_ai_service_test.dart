@@ -48,6 +48,19 @@ http.Response reply(int status, Object body) => http.Response(
       headers: {'content-type': 'application/json'},
     );
 
+class _TrackingClient extends http.BaseClient {
+  bool closed = false;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) =>
+      throw UnimplementedError();
+
+  @override
+  void close() {
+    closed = true;
+  }
+}
+
 Future<String> messageOf(Future<String> call) async {
   try {
     await call;
@@ -181,5 +194,69 @@ void main() {
       service.generate(payload()),
       throwsA(isA<TimeoutException>()),
     );
+  });
+
+  test('emulator host must be a plain host name or IPv4 address', () {
+    for (final good in ['127.0.0.1', '10.0.2.2', 'localhost', 'my-laptop.local']) {
+      expect(
+        CloudAiService.emulatorEndpoint(host: good, projectId: 'demo-project').host,
+        good,
+        reason: good,
+      );
+    }
+    for (final bad in [
+      '',
+      'http://127.0.0.1',
+      '127.0.0.1:5001',
+      '127.0.0.1/',
+      'a b',
+      'evil.com/x',
+      'host?x=1',
+      '-bad',
+      'bad-',
+    ]) {
+      expect(
+        () => CloudAiService.emulatorEndpoint(host: bad, projectId: 'demo-project'),
+        throwsArgumentError,
+        reason: bad,
+      );
+    }
+  });
+
+  test('port, project id and region are checked too', () {
+    expect(
+      () => CloudAiService.emulatorEndpoint(host: 'localhost', projectId: 'p', port: 0),
+      throwsArgumentError,
+    );
+    expect(
+      () => CloudAiService.emulatorEndpoint(host: 'localhost', projectId: 'p', port: 70000),
+      throwsArgumentError,
+    );
+    expect(
+      () => CloudAiService.emulatorEndpoint(host: 'localhost', projectId: 'Bad_Id'),
+      throwsArgumentError,
+    );
+    expect(
+      () => CloudAiService.emulatorEndpoint(host: 'localhost', projectId: 'p', region: 'a/b'),
+      throwsArgumentError,
+    );
+    expect(
+      CloudAiService.emulatorEndpoint(host: 'localhost', projectId: 'clinicops-a7aa2')
+          .toString(),
+      'http://localhost:5001/clinicops-a7aa2/us-central1/generateAiDraft',
+    );
+  });
+
+  test('close() does not close a client that was passed in', () {
+    final client = _TrackingClient();
+    CloudAiService(endpoint: endpoint, idToken: () async => 't', client: client)
+        .close();
+    expect(client.closed, isFalse);
+  });
+
+  test('close() is safe on a service that made its own client, even twice', () {
+    final service = CloudAiService(endpoint: endpoint, idToken: () async => 't');
+    service.close();
+    service.close();
   });
 }

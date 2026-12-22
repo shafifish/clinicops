@@ -21,22 +21,64 @@ class CloudAiService implements AiService {
     required this.idToken,
     http.Client? client,
     this.timeout = const Duration(seconds: 35),
-  }) : _client = client ?? http.Client();
+  })  : _client = client ?? http.Client(),
+        _ownsClient = client == null;
 
   final Uri endpoint;
   final IdTokenProvider idToken;
   final Duration timeout;
   final http.Client _client;
+  final bool _ownsClient;
+
+  /// Closes the HTTP client, but only if this service created it. A client
+  /// that was passed in belongs to the caller. The app keeps one service for
+  /// its whole run, so this matters mainly for tests and for any code that
+  /// creates a service for a short time. Calling it twice is safe.
+  void close() {
+    if (_ownsClient) _client.close();
+  }
+
+  static final _hostPattern = RegExp(r'^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$');
+  static final _namePattern = RegExp(r'^[a-z0-9]([a-z0-9-]*[a-z0-9])?$');
 
   /// Address of the function in the Firebase Local Emulator Suite. The
   /// [projectId] must be the same one the emulator was started with.
+  ///
+  /// The values come from a run setting, so they are checked first. [host]
+  /// must be a plain host name or IPv4 address such as 127.0.0.1 or 10.0.2.2:
+  /// no "http://", no port and no path. Throws [ArgumentError] otherwise, so a
+  /// typo fails at start-up with a clear message and not as a vague network
+  /// error later.
   static Uri emulatorEndpoint({
     required String host,
     required String projectId,
     int port = 5001,
     String region = 'us-central1',
-  }) =>
-      Uri.parse('http://$host:$port/$projectId/$region/generateAiDraft');
+  }) {
+    if (!_hostPattern.hasMatch(host)) {
+      throw ArgumentError.value(
+        host,
+        'host',
+        'Use a host name or IPv4 address such as 127.0.0.1 '
+            '(no http://, port or path)',
+      );
+    }
+    if (port < 1 || port > 65535) {
+      throw ArgumentError.value(port, 'port', 'Must be from 1 to 65535');
+    }
+    if (!_namePattern.hasMatch(projectId)) {
+      throw ArgumentError.value(projectId, 'projectId', 'Not a valid project id');
+    }
+    if (!_namePattern.hasMatch(region)) {
+      throw ArgumentError.value(region, 'region', 'Not a valid region');
+    }
+    return Uri(
+      scheme: 'http',
+      host: host,
+      port: port,
+      pathSegments: [projectId, region, 'generateAiDraft'],
+    );
+  }
 
   @override
   Future<String> generate(AiPayload payload) async {
