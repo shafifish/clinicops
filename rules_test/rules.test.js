@@ -30,7 +30,28 @@ beforeAll(async () => {
 
 afterAll(() => env.cleanup());
 
-beforeEach(() => env.clearFirestore());
+beforeEach(async () => {
+  await env.clearFirestore();
+
+  // Seed active user profiles for normal test accounts.
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+
+    await setDoc(doc(db, 'users/u1'), {
+      name: 'Staff One',
+      email: 'staff1@example.com',
+      role: 'staff',
+      accountStatus: 'active',
+    });
+
+    await setDoc(doc(db, 'users/u2'), {
+      name: 'Staff Two',
+      email: 'staff2@example.com',
+      role: 'staff',
+      accountStatus: 'active',
+    });
+  });
+});
 
 const staff = () => env.authenticatedContext('u1').firestore();
 const staff2 = () => env.authenticatedContext('u2').firestore();
@@ -56,6 +77,7 @@ const seedSession = (status) =>
     }),
   );
 
+// 1. Unauthenticated access
 test('signed-out users cannot read or write', async () => {
   await assertFails(getDoc(doc(anon(), 'expectedStock/a')));
   await assertFails(setDoc(doc(anon(), 'expectedStock/a'), expected()));
@@ -72,6 +94,7 @@ test('signed-out users cannot read or write', async () => {
   );
 });
 
+// 2. Expected stock
 test('signed-in staff can save valid expected quantity', async () => {
   await assertSucceeds(
     setDoc(doc(staff(), 'expectedStock/a'), expected(0)),
@@ -110,6 +133,7 @@ test('expected stock cannot be deleted', async () => {
   );
 });
 
+// 3. Stock-count sessions
 test('session creation requires the creator own UID', async () => {
   await assertSucceeds(
     setDoc(doc(staff(), 'stockCountSessions/s1'), {
@@ -198,6 +222,7 @@ test('session creator cannot be changed or session deleted', async () => {
   );
 });
 
+// 4. Stock-count entries
 test('counts can be recorded by any staff in a draft session', async () => {
   await seedSession('draft');
 
@@ -229,11 +254,8 @@ test('counts can be recorded by any staff in a draft session', async () => {
   );
 });
 
+// 5. User profiles
 test('users: own document readable only, never writable', async () => {
-  await env.withSecurityRulesDisabled((c) =>
-    setDoc(doc(c.firestore(), 'users/u1'), { name: 'A' }),
-  );
-
   await assertSucceeds(
     getDoc(doc(staff(), 'users/u1')),
   );
@@ -247,6 +269,7 @@ test('users: own document readable only, never writable', async () => {
   );
 });
 
+// 6. Reports
 test('signed-in users can read reports', async () => {
   await assertSucceeds(
     getDoc(doc(staff(), 'reports/r1')),
@@ -276,7 +299,6 @@ test('reports accept only valid type and status combinations', async () => {
     approvedAt: new Date(),
   };
 
-  // Valid combinations
   await assertSucceeds(
     setDoc(doc(staff(), 'reports/standard-saved'), standardSaved),
   );
@@ -285,7 +307,6 @@ test('reports accept only valid type and status combinations', async () => {
     setDoc(doc(staff(), 'reports/ai-approved'), aiApproved),
   );
 
-  // Invalid type/status combinations
   await assertFails(
     setDoc(doc(staff(), 'reports/standard-approved'), {
       ...standardSaved,
@@ -302,7 +323,6 @@ test('reports accept only valid type and status combinations', async () => {
     }),
   );
 
-  // Invalid content
   await assertFails(
     setDoc(doc(staff(), 'reports/empty'), {
       ...standardSaved,
@@ -317,7 +337,6 @@ test('reports accept only valid type and status combinations', async () => {
     }),
   );
 
-  // Missing approval information
   const missingApprover = { ...aiApproved };
   delete missingApprover.approvedBy;
 
@@ -332,7 +351,6 @@ test('reports accept only valid type and status combinations', async () => {
     setDoc(doc(staff(), 'reports/missing-time'), missingTime),
   );
 
-  // Whitespace-only approver name
   const whitespaceApprover = {
     ...aiApproved,
     approvedBy: '   ',
@@ -368,6 +386,78 @@ test('reports cannot be updated or deleted', async () => {
   );
 });
 
+// 7. Account status security
+test('disabled accounts cannot access protected clinic data', async () => {
+  await env.withSecurityRulesDisabled((context) =>
+    setDoc(doc(context.firestore(), 'users/u3'), {
+      name: 'Disabled Staff',
+      email: 'disabled@example.com',
+      role: 'staff',
+      accountStatus: 'disabled',
+    }),
+  );
+
+  const disabledStaff = env.authenticatedContext('u3').firestore();
+
+  await assertSucceeds(
+    getDoc(doc(disabledStaff, 'users/u3')),
+  );
+
+  await assertFails(
+    getDoc(doc(disabledStaff, 'expectedStock/a')),
+  );
+
+  await assertFails(
+    setDoc(doc(disabledStaff, 'expectedStock/a'), expected(10, 'u3')),
+  );
+
+  await assertFails(
+    getDoc(doc(disabledStaff, 'stockCountSessions/s1')),
+  );
+
+  await assertFails(
+    getDoc(doc(disabledStaff, 'reports/r1')),
+  );
+});
+
+test('users without profiles cannot access protected clinic data', async () => {
+  const missingProfileStaff = env.authenticatedContext('u4').firestore();
+
+  await assertFails(
+    getDoc(doc(missingProfileStaff, 'expectedStock/a')),
+  );
+
+  await assertFails(
+    setDoc(
+      doc(missingProfileStaff, 'expectedStock/a'),
+      expected(10, 'u4'),
+    ),
+  );
+
+  await assertFails(
+    getDoc(doc(missingProfileStaff, 'stockCountSessions/s1')),
+  );
+
+  await assertFails(
+    getDoc(doc(missingProfileStaff, 'reports/r1')),
+  );
+});
+
+test('active accounts can access protected clinic data', async () => {
+  await assertSucceeds(
+    getDoc(doc(staff(), 'users/u1')),
+  );
+
+  await assertSucceeds(
+    setDoc(doc(staff(), 'expectedStock/a'), expected(10)),
+  );
+
+  await assertSucceeds(
+    getDoc(doc(staff(), 'expectedStock/a')),
+  );
+});
+
+// 8. Restricted collections
 test('aiUsage and aiLogs are inaccessible to signed-in clients', async () => {
   for (const collection of ['aiUsage', 'aiLogs']) {
     await assertFails(

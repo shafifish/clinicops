@@ -1,12 +1,18 @@
+
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_services.dart';
-import '../data.dart';
 import '../domain/stock/stock_history_repository.dart';
 import '../domain/stock/stock_session.dart';
+import '../models/stock_models.dart';
+import '../services/expected_stock_import_service.dart';
+import '../services/stock_service.dart';
 import '../widgets/app_nav.dart';
 
-/// UI-03 Stock Counting. Count tab = FR1 to FR3, History tab = FR4.
+/// UI-03 Stock Counting.
+/// Count tab = FR1 to FR3.
+/// History tab reads saved sessions through the FR4 repository.
 class StockScreen extends StatefulWidget {
   const StockScreen({super.key});
 
@@ -16,6 +22,43 @@ class StockScreen extends StatefulWidget {
 
 class _StockScreenState extends State<StockScreen> {
   StockHistoryFilter _historyFilter = StockHistoryFilter.all;
+
+  final StockService _stockService = StockService();
+  final ExpectedStockImportService _importService =
+      ExpectedStockImportService();
+
+  late Future<String> _sessionFuture;
+
+  final Map<String, TextEditingController> _controllers = {};
+  List<ExpectedItem> _latestExpected = [];
+
+  bool _busy = false;
+
+  User? get _user => FirebaseAuth.instance.currentUser;
+
+  @override
+  void initState() {
+    super.initState();
+    _sessionFuture = _loadSession();
+  }
+
+  Future<String> _loadSession() async {
+    final user = _user;
+
+    if (user == null) {
+      throw StateError('Please sign in before counting stock.');
+    }
+
+    return _stockService.getOrCreateDraft(user.uid);
+  }
+
+  @override
+  void dispose() {
+    for (final controller in _controllers.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,10 +84,104 @@ class _StockScreenState extends State<StockScreen> {
     );
   }
 
-  // ------------------------------------------------------------ Count tab
+  // ------------------------------------------------------------
+  // Count tab (FR1, FR2, FR3)
+
   Widget _buildCountTab() {
-    final session = AppData.currentSession;
+    return FutureBuilder<String>(
+      future: _sessionFuture,
+      builder: (context, sessionSnapshot) {
+        if (sessionSnapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        if (sessionSnapshot.hasError) {
+          return _errorMessage(
+            'Unable to load stock session: ${sessionSnapshot.error}',
+          );
+        }
+
+        final sessionId = sessionSnapshot.data!;
+
+        return StreamBuilder<List<ExpectedItem>>(
+          stream: _stockService.watchExpected(),
+          builder: (context, expectedSnapshot) {
+            if (expectedSnapshot.connectionState ==
+                ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
+            }
+
+            if (expectedSnapshot.hasError) {
+              return _errorMessage(
+                'Unable to load expected stock: '
+                '${expectedSnapshot.error}',
+              );
+            }
+
+            final expectedItems = expectedSnapshot.data ?? [];
+            _latestExpected = expectedItems;
+
+            return StreamBuilder<List<CountEntry>>(
+              stream: _stockService.watchCounts(sessionId),
+              builder: (context, countSnapshot) {
+                if (countSnapshot.connectionState ==
+                    ConnectionState.waiting) {
+                  return const Center(
+                    child: CircularProgressIndicator(),
+                  );
+                }
+
+                if (countSnapshot.hasError) {
+                  return _errorMessage(
+                    'Unable to load saved counts: '
+                    '${countSnapshot.error}',
+                  );
+                }
+
+                final savedCounts = countSnapshot.data ?? [];
+
+                // Restore saved values when reopening a draft.
+                for (final entry in savedCounts) {
+                  final controller = _controllers.putIfAbsent(
+                    entry.id,
+                    () => TextEditingController(),
+                  );
+
+                  if (controller.text.isEmpty) {
+                    controller.text =
+                        entry.countedQuantity.toString();
+                  }
+                }
+
+                return _buildCountContent(
+                  sessionId,
+                  expectedItems,
+                  savedCounts,
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildCountContent(
+    String sessionId,
+    List<ExpectedItem> expectedItems,
+    List<CountEntry> savedCounts,
+  ) {
     final colors = Theme.of(context).colorScheme;
+
+    final counted = <String, CountEntry>{
+      for (final entry in savedCounts) entry.id: entry,
+    };
+
+    final discrepancyCount = savedCounts
+        .where((entry) => entry.difference != 0)
+        .length;
+
+    final countedItems = savedCounts.length;
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -52,35 +189,32 @@ class _StockScreenState extends State<StockScreen> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text('Session: ${session.date}'),
+            const Text('Current stock session'),
             OutlinedButton(
-              onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Import not available in the prototype'),
-                ),
-              ),
+              onPressed: _busy ? null : _importExpected,
               child: const Text('Import expected'),
             ),
           ],
         ),
         const SizedBox(height: 12),
+
         Row(
-          children: [
-            const Expanded(
+          children: const [
+            Expanded(
               flex: 4,
               child: Text(
                 'Medicine',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
             ),
-            const SizedBox(
+            SizedBox(
               width: 64,
               child: Text(
                 'Count',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
             ),
-            const SizedBox(
+            SizedBox(
               width: 44,
               child: Text(
                 'Exp.',
@@ -91,40 +225,69 @@ class _StockScreenState extends State<StockScreen> {
               width: 44,
               child: Text(
                 'Diff',
-                style: const TextStyle(fontWeight: FontWeight.bold),
                 textAlign: TextAlign.end,
+                style: TextStyle(fontWeight: FontWeight.bold),
               ),
             ),
           ],
         ),
+
         const Divider(),
-        for (final line in session.lines) _CountRow(line: line, onChanged: _refresh),
+
+        if (expectedItems.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 32),
+            child: Center(
+              child: Text(
+                'No expected stock available. '
+                'Import an Excel file to get started.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+
+        for (final item in expectedItems)
+          _buildCountRow(item, counted[item.id]),
+
         const Divider(),
+
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Chip(
-              label: Text('${session.discrepancies} discrepancies'),
-              backgroundColor: session.discrepancies > 0
+              label: Text('$discrepancyCount discrepancies'),
+              backgroundColor: discrepancyCount > 0
                   ? colors.errorContainer
                   : colors.surfaceContainerHighest,
             ),
-            Text('${session.itemsCounted} of ${session.lines.length} items'),
+            Text('$countedItems of ${expectedItems.length} items'),
           ],
         ),
+
         const SizedBox(height: 16),
+
+        if (_busy)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: LinearProgressIndicator(),
+          ),
+
         Row(
           children: [
             Expanded(
               child: OutlinedButton(
-                onPressed: () => _toast('Draft saved'),
+                onPressed: _busy
+                    ? null
+                    : () => _saveDraft(sessionId),
                 child: const Text('Save draft'),
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: FilledButton(
-                onPressed: () => _toast('Count finished'),
+                onPressed: _busy || expectedItems.isEmpty
+                    ? null
+                    : () => _finishCount(sessionId),
                 child: const Text('Finish count'),
               ),
             ),
@@ -134,7 +297,243 @@ class _StockScreenState extends State<StockScreen> {
     );
   }
 
-  void _refresh() => setState(() {});
+  Widget _buildCountRow(
+    ExpectedItem item,
+    CountEntry? savedEntry,
+  ) {
+    final controller = _controllers.putIfAbsent(
+      item.id,
+      () => TextEditingController(
+        text: savedEntry?.countedQuantity.toString() ?? '',
+      ),
+    );
+
+    final quantity = int.tryParse(controller.text);
+    final difference =
+        quantity == null ? null : quantity - item.expectedQuantity;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Expanded(flex: 4, child: Text(item.medicineName)),
+          SizedBox(
+            width: 64,
+            child: TextFormField(
+              controller: controller,
+              enabled: !_busy,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 8,
+                ),
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+          ),
+          SizedBox(
+            width: 44,
+            child: Center(
+              child: Text('${item.expectedQuantity}'),
+            ),
+          ),
+          SizedBox(
+            width: 44,
+            child: Text(
+              difference == null
+                  ? '-'
+                  : (difference > 0 ? '+$difference' : '$difference'),
+              textAlign: TextAlign.end,
+              style: TextStyle(
+                fontWeight: difference != null && difference != 0
+                    ? FontWeight.bold
+                    : FontWeight.normal,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------
+  // Excel import (FR2)
+
+  Future<void> _importExpected() async {
+    final user = _user;
+
+    if (user == null) {
+      _toast('Please sign in first.');
+      return;
+    }
+
+    setState(() => _busy = true);
+
+    try {
+      final picked = await _importService.pickAndParseFile();
+
+      if (!mounted) return;
+
+      if (picked == null) {
+        return;
+      }
+
+      final result = picked.result;
+
+      if (!result.ok) {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Import validation failed'),
+            content: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final error in result.errors)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(error),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Close'),
+              ),
+            ],
+          ),
+        );
+
+        return;
+      }
+
+      await _stockService.importExpected(
+        result.rows,
+        user.uid,
+        picked.fileName,
+      );
+
+      if (!mounted) return;
+
+      _toast('${result.rows.length} items imported successfully.');
+    } catch (error) {
+      if (mounted) {
+        _toast('Import failed: $error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------
+  // Save draft (FR1)
+
+  Future<void> _saveDraft(String sessionId) async {
+    await _saveCounts(sessionId);
+
+    if (!mounted) return;
+
+    _toast('Draft saved successfully.');
+  }
+
+  Future<void> _saveCounts(String sessionId) async {
+    final user = _user;
+
+    if (user == null) {
+      throw StateError('Please sign in first.');
+    }
+
+    for (final item in _latestExpected) {
+      final controller = _controllers[item.id];
+
+      if (controller == null || controller.text.trim().isEmpty) {
+        continue;
+      }
+
+      final quantity = int.tryParse(controller.text.trim());
+
+      if (quantity == null || quantity < 0) {
+        throw FormatException(
+          'Invalid count for ${item.medicineName}. '
+          'Enter a whole number of 0 or more.',
+        );
+      }
+    }
+
+    setState(() => _busy = true);
+
+    try {
+      for (final item in _latestExpected) {
+        final controller = _controllers[item.id];
+
+        if (controller == null || controller.text.trim().isEmpty) {
+          continue;
+        }
+
+        final quantity = int.parse(controller.text.trim());
+
+        await _stockService.saveCount(
+          sessionId,
+          item,
+          quantity,
+          user.uid,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _finishCount(String sessionId) async {
+    setState(() => _busy = true);
+
+    try {
+      await _saveCounts(sessionId);
+
+      final result =
+          await _stockService.finishSession(sessionId);
+
+      if (!mounted) return;
+
+      _toast(
+        'Count finished: ${result.items} items, '
+        '${result.discrepancies} discrepancies.',
+      );
+
+      setState(() {
+        _controllers.clear();
+        _sessionFuture = _loadSession();
+      });
+    } catch (error) {
+      if (mounted) {
+        _toast('Unable to finish count: $error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------
+  // Helpers
+
+  Widget _errorMessage(String message) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(message, textAlign: TextAlign.center),
+      ),
+    );
+  }
 
   void _toast(String message) {
     ScaffoldMessenger.of(context)
@@ -172,11 +571,11 @@ class _StockScreenState extends State<StockScreen> {
             Wrap(
               spacing: 8,
               children: [
-                for (final f in StockHistoryFilter.values)
+                for (final filter in StockHistoryFilter.values)
                   ChoiceChip(
-                    label: Text(f.label),
-                    selected: _historyFilter == f,
-                    onSelected: (_) => setState(() => _historyFilter = f),
+                    label: Text(filter.label),
+                    selected: _historyFilter == filter,
+                    onSelected: (_) => setState(() => _historyFilter = filter),
                   ),
               ],
             ),
@@ -205,9 +604,9 @@ class _StockScreenState extends State<StockScreen> {
     );
   }
 
-  Widget _historyMessage(String text) => Padding(
+  Widget _historyMessage(String message) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 40),
-        child: Center(child: Text(text, textAlign: TextAlign.center)),
+        child: Center(child: Text(message, textAlign: TextAlign.center)),
       );
 
   Widget _historyCard(StockSessionSummary session) {
@@ -215,8 +614,10 @@ class _StockScreenState extends State<StockScreen> {
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
         title: Text(_formatDate(session.date)),
-        subtitle: Text('Started by ${_recordedBy(session)} - '
-            '${session.itemCount} items counted'),
+        subtitle: Text(
+          'Started by ${_recordedBy(session)} - '
+          '${session.itemCount} items counted',
+        ),
         trailing: Text(
           session.discrepancySummary,
           style: const TextStyle(fontSize: 12),
@@ -231,9 +632,9 @@ class _StockScreenState extends State<StockScreen> {
         currentUid: AppServices.instance.userId,
       );
 
-  static String _formatDate(DateTime d) =>
-      '${d.day.toString().padLeft(2, '0')}/'
-      '${d.month.toString().padLeft(2, '0')}/${d.year}';
+  static String _formatDate(DateTime date) =>
+      '${date.day.toString().padLeft(2, '0')}/'
+      '${date.month.toString().padLeft(2, '0')}/${date.year}';
 
   void _openSession(StockSessionSummary session) {
     showModalBottomSheet<void>(
@@ -334,7 +735,7 @@ class _LineRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final diff = line.difference;
+    final difference = line.difference;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -344,69 +745,16 @@ class _LineRow extends StatelessWidget {
           SizedBox(width: 56, child: Text('${line.expectedQuantity}')),
           SizedBox(
             width: 56,
-            // The label goes to screen readers as well as the number, so the
-            // result is not carried by weight or colour alone.
             child: Semantics(
               label: '${line.statusLabel}'
-                  '${line.isDiscrepancy ? ' by ${diff.abs()}' : ''}',
+                  '${line.isDiscrepancy ? ' by ${difference.abs()}' : ''}',
               child: Text(
-                diff > 0 ? '+$diff' : '$diff',
+                difference > 0 ? '+$difference' : '$difference',
                 textAlign: TextAlign.end,
                 style: TextStyle(
                   fontWeight:
                       line.isDiscrepancy ? FontWeight.bold : FontWeight.normal,
                 ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CountRow extends StatelessWidget {
-  const _CountRow({required this.line, required this.onChanged});
-
-  final CountLine line;
-  final VoidCallback onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final diff = line.difference;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Expanded(flex: 4, child: Text(line.medicine)),
-          SizedBox(
-            width: 64,
-            child: TextFormField(
-              initialValue: line.counted?.toString() ?? '',
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                contentPadding: EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 8,
-                ),
-              ),
-              onChanged: (value) {
-                line.counted = int.tryParse(value);
-                onChanged();
-              },
-            ),
-          ),
-          SizedBox(width: 44, child: Center(child: Text('${line.expected}'))),
-          SizedBox(
-            width: 44,
-            child: Text(
-              diff == null ? '-' : (diff > 0 ? '+$diff' : '$diff'),
-              textAlign: TextAlign.end,
-              style: TextStyle(
-                fontWeight: diff != null && diff != 0
-                    ? FontWeight.bold
-                    : FontWeight.normal,
               ),
             ),
           ),

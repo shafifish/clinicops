@@ -1,5 +1,5 @@
-
 rules_version = '2';
+
 service cloud.firestore {
   match /databases/{db}/documents {
 
@@ -7,19 +7,35 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isActive() {
+      return signedIn()
+        && exists(
+          /databases/$(db)/documents/users/$(request.auth.uid)
+        )
+        && get(
+          /databases/$(db)/documents/users/$(request.auth.uid)
+        ).data.accountStatus == 'active';
+    }
+
     function qty(v) {
       return v is int && v >= 0;
     }
+
+    // ------------------------------------------------------------
+    // User profiles (FR14)
 
     match /users/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow write: if false;
     }
 
-    match /expectedStock/{id} {
-      allow read: if signedIn();
+    // ------------------------------------------------------------
+    // Expected stock (FR2)
 
-      allow create, update: if signedIn()
+    match /expectedStock/{id} {
+      allow read: if isActive();
+
+      allow create, update: if isActive()
         && qty(request.resource.data.expectedQuantity)
         && request.resource.data.medicineName is string
         && request.resource.data.medicineName.size() > 0
@@ -28,36 +44,47 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    match /stockCountSessions/{sid} {
-      allow read: if signedIn();
+    // ------------------------------------------------------------
+    // Stock-count sessions (FR1)
 
-      allow create: if signedIn()
+    match /stockCountSessions/{sid} {
+      allow read: if isActive();
+
+      allow create: if isActive()
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.status == 'draft';
 
-      allow update: if signedIn()
+      allow update: if isActive()
         && resource.data.status == 'draft'
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.status in ['draft', 'finished'];
 
       allow delete: if false;
 
-      match /counts/{cid} {
-        allow read: if signedIn();
+      // ----------------------------------------------------------
+      // Count records (FR1 + FR3)
 
-        allow create, update: if signedIn()
+      match /counts/{cid} {
+        allow read: if isActive();
+
+        allow create, update: if isActive()
           && qty(request.resource.data.countedQuantity)
           && request.resource.data.userId == request.auth.uid
-          && get(/databases/$(db)/documents/stockCountSessions/$(sid)).data.status == 'draft';
+          && get(
+            /databases/$(db)/documents/stockCountSessions/$(sid)
+          ).data.status == 'draft';
 
         allow delete: if false;
       }
     }
 
-    match /reports/{id} {
-      allow read: if signedIn();
+    // ------------------------------------------------------------
+    // Reports
 
-      allow create: if signedIn()
+    match /reports/{id} {
+      allow read: if isActive();
+
+      allow create: if isActive()
         && request.resource.data.body is string
         && request.resource.data.body.matches('(?s).*\\S.*')
         && (
@@ -79,9 +106,11 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Other modules: signed-in users only.
+    // ------------------------------------------------------------
+    // Other modules: active users only.
+
     match /{col}/{doc} {
-      allow read, write: if signedIn()
+      allow read, write: if isActive()
         && col in ['tasks', 'activities', 'handovers'];
     }
   }
