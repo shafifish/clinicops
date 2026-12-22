@@ -46,17 +46,30 @@ async function generateDraft({ payload, uid, deps, timeoutMs = C.TIMEOUT_MS, lim
     return finish('limit-reached', { ok: false, code: 'limit-reached', message: 'Daily AI limit reached' });
   }
 
+  // The request is reserved before the AI is called, so two requests at the
+  // same moment cannot both slip under the limit. If no usable draft comes
+  // out, it is given back: only successful drafts count towards the 20 a day.
+  const giveBack = async () => {
+    try {
+      await deps.usage.release(uid, dayKey(start));
+    } catch (_) {
+      // best effort: a failed refund must not hide the real result
+    }
+  };
+
   let reply;
   try {
     reply = await withTimeout(Promise.resolve(deps.gemini(buildPrompt(v.payload))), timeoutMs);
   } catch (e) {
     const code = e && e.code === 'timeout' ? 'timeout' : e && e.code === 'busy' ? 'ai-busy' : 'ai-failed';
     const message = { timeout: 'AI took too long', 'ai-busy': 'AI is busy, try again soon', 'ai-failed': 'AI service failed' }[code];
+    await giveBack();
     return finish(code, { ok: false, code, message });
   }
 
   const verdict = checkReply(reply, v.payload);
   if (!verdict.ok) {
+    await giveBack();
     return finish('invalid-reply', { ok: false, code: 'invalid-reply', message: 'AI reply rejected', problems: verdict.problems });
   }
   return finish('ok', { ok: true, text: reply.trim() });

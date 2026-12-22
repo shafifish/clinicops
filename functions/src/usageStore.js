@@ -18,6 +18,12 @@ class MemoryUsageStore {
     this.counts.set(key, used + 1);
     return { allowed: true, used: used + 1 };
   }
+  /** Gives one request back (never below zero). */
+  async release(uid, day) {
+    const key = `${uid}_${day}`;
+    const used = this.counts.get(key) || 0;
+    if (used > 0) this.counts.set(key, used - 1);
+  }
 }
 
 /** Real store: one document per user per day in `aiUsage`. Clients cannot touch it (rules deny). */
@@ -33,6 +39,15 @@ class FirestoreUsageStore {
       if (used >= limit) return { allowed: false, used };
       tx.set(ref, { uid, day, count: used + 1 }, { merge: true });
       return { allowed: true, used: used + 1 };
+    });
+  }
+  /** Gives one request back (never below zero). */
+  async release(uid, day) {
+    const ref = this.db.collection('aiUsage').doc(`${uid}_${day}`);
+    await this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const used = snap.exists ? snap.data().count || 0 : 0;
+      if (used > 0) tx.set(ref, { uid, day, count: used - 1 }, { merge: true });
     });
   }
 }

@@ -1,6 +1,7 @@
 'use strict';
 
-// Limits from SRS v2.1: NFR13 (20 AI requests per user per day),
+// Limits from SRS v2.2: NFR13 (20 AI drafts per user per day; a request that
+// fails is given back),
 // NFR11 (30 second timeout), FR-SUS-02 (keep requests small).
 module.exports = {
   DAILY_LIMIT: 20,

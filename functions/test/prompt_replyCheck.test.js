@@ -46,3 +46,12 @@ test('list numbering is not treated as a quantity', () => {
   const r = GOOD_DAILY.replace('Stock\n', '1. Stock\n').replace('Activities\n', '2. Activities\n').replace('Tasks\n', '3. Tasks\n');
   assert.ok(checkReply(r, p()).ok);
 });
+
+test('counting the rows is allowed, other invented numbers are not (NFR4)', () => {
+  // dailyPayload has 3 rows (1 stock, 1 activity, 1 task); 3 is not in the data
+  assert.ok(checkReply(GOOD_DAILY + '\nThere are 3 items in total.', p()).ok);
+  assert.ok(checkReply(GOOD_DAILY + '\nThere are 2 open tasks and 0 overdue.', p()).ok);
+  const r = checkReply(GOOD_DAILY + '\nThere are 4 items in total.', p());
+  assert.ok(!r.ok);
+  assert.ok(r.problems.some((x) => x.includes('4')));
+});

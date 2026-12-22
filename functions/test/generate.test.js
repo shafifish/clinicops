@@ -103,3 +103,42 @@ test('extra private fields never reach the AI prompt', async () => {
   await generateDraft({ payload: dailyPayload(), uid: 'u1', deps });
   assert.ok(!calls.prompts[0].includes('Siti') && !calls.prompts[0].includes('x@y.com'));
 });
+
+test('only successful drafts use up the 20 a day: failures are given back', async () => {
+  const cases = [
+    ['ai-failed', { error: new Error('boom') }, {}],
+    ['ai-busy', { error: Object.assign(new Error('busy'), { code: 'busy' }) }, {}],
+    ['timeout', { delayMs: 200 }, { timeoutMs: 20 }],
+    ['invalid-reply', null, {}],
+  ];
+  for (const [code, opts, extra] of cases) {
+    const usage = new MemoryUsageStore();
+    const { deps } = makeDeps(opts ? GOOD_DAILY : 'Stock only.', { usage, ...(opts || {}) });
+    const r = await generateDraft({ payload: dailyPayload(), uid: 'u1', deps, ...extra });
+    assert.strictEqual(r.code, code);
+    assert.strictEqual(usage.counts.get(`u1_${dayKey(NOW)}`), 0, code);
+  }
+});
+
+test('a successful draft uses exactly one request', async () => {
+  const usage = new MemoryUsageStore();
+  const { deps } = makeDeps(GOOD_DAILY, { usage });
+  await generateDraft({ payload: dailyPayload(), uid: 'u1', deps });
+  assert.strictEqual(usage.counts.get(`u1_${dayKey(NOW)}`), 1);
+});
+
+test('giving a request back never goes below zero', async () => {
+  const usage = new MemoryUsageStore();
+  await usage.release('u1', dayKey(NOW));
+  assert.strictEqual(usage.counts.get(`u1_${dayKey(NOW)}`) || 0, 0);
+});
+
+test('a failing refund does not hide the real result', async () => {
+  const usage = new MemoryUsageStore();
+  usage.release = async () => {
+    throw new Error('store down');
+  };
+  const { deps } = makeDeps(GOOD_DAILY, { usage, error: new Error('boom') });
+  const r = await generateDraft({ payload: dailyPayload(), uid: 'u1', deps });
+  assert.strictEqual(r.code, 'ai-failed');
+});
