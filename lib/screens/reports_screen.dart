@@ -1,8 +1,12 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../app_routes.dart';
+import '../app_services.dart';
 import '../data.dart';
+import '../domain/report/report.dart';
+import '../utils/date_format.dart';
 import '../widgets/app_nav.dart';
+import 'ai_review_screen.dart';
 
 /// UI-06 Reports (FR8 generation, FR9 PDF export).
 class ReportsScreen extends StatefulWidget {
@@ -18,39 +22,47 @@ class _ReportsScreenState extends State<ReportsScreen> {
   bool _includeTasks = true;
   String? _preview;
 
-  String _buildDraft() {
+  /// The records the AI may summarise. Staff names are not included here and
+  /// would be dropped by the payload builder anyway (NFR12).
+  AiReviewArgs _buildArgs() {
     final session = AppData.currentSession;
-    final buffer = StringBuffer('Daily report, 14 Nov 2026.\n\n');
-
-    if (_includeCounts) {
-      buffer.writeln(
-        'Stock: ${session.itemsCounted} of ${session.lines.length} items '
-        'counted, ${session.discrepancies} discrepancies found.',
-      );
-      for (final line in session.lines) {
-        final diff = line.difference;
-        if (diff != null && diff != 0) {
-          buffer.writeln(
-            '  - ${line.medicine}: ${diff > 0 ? '+$diff' : '$diff'}',
-          );
-        }
-      }
-      buffer.writeln();
-    }
-    if (_includeActivities) {
-      buffer.writeln('Activities: ${AppData.activities.length} recorded.');
-      for (final a in AppData.activities) {
-        buffer.writeln('  - ${a.time} ${a.type}: ${a.description}');
-      }
-      buffer.writeln();
-    }
-    if (_includeTasks) {
-      buffer.writeln(
-        'Tasks: ${AppData.openTasks.length} open, '
-        '${AppData.overdueCount} overdue.',
-      );
-    }
-    return buffer.toString();
+    return AiReviewArgs(
+      title: 'Daily report',
+      kind: ReportKind.daily,
+      date: AppServices.reportDate,
+      stock: _includeCounts
+          ? <Map<String, Object?>>[
+              for (final line in session.lines)
+                <String, Object?>{
+                  'medicine': line.medicine,
+                  'expected': line.expected,
+                  if (line.counted != null) 'counted': line.counted,
+                  if (line.difference != null) 'difference': line.difference,
+                },
+            ]
+          : const <Map<String, Object?>>[],
+      activities: _includeActivities
+          ? <Map<String, Object?>>[
+              for (final a in AppData.activities)
+                <String, Object?>{
+                  'time': a.time,
+                  'type': a.type,
+                  'description': a.description,
+                },
+            ]
+          : const <Map<String, Object?>>[],
+      tasks: _includeTasks
+          ? <Map<String, Object?>>[
+              for (final t in AppData.openTasks)
+                <String, Object?>{
+                  'title': t.title,
+                  'status': t.status,
+                  'due': isoDay(t.due),
+                  'priority': t.priority,
+                },
+            ]
+          : const <Map<String, Object?>>[],
+    );
   }
 
   @override
@@ -111,10 +123,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   final result = await Navigator.pushNamed(
                     context,
                     AppRoutes.aiReview,
-                    arguments: {
-                      'title': 'Daily report',
-                      'draft': _buildDraft(),
-                    },
+                    arguments: _buildArgs(),
                   );
                   if (result is String) {
                     setState(() => _preview = result);

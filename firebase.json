@@ -1,9 +1,44 @@
 {
-  "firestore": { "rules": "firestore.rules" },
-  "functions": [{ "source": "functions" }],
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "functions": [
+    {
+      "source": "functions"
+    }
+  ],
   "emulators": {
-    "firestore": { "port": 8080 },
-    "functions": { "port": 5001 },
-    "ui": { "enabled": false }
+    "firestore": {
+      "port": 8080
+    },
+    "functions": {
+      "port": 5001
+    },
+    "ui": {
+      "enabled": false
+    }
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "clinicops-a7aa2",
+          "appId": "1:412565694599:android:37e2d38810587beecbf022",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "clinicops-a7aa2",
+          "configurations": {
+            "android": "1:412565694599:android:37e2d38810587beecbf022",
+            "ios": "1:412565694599:ios:42d3933304a0acc7cbf022",
+            "macos": "1:412565694599:ios:42d3933304a0acc7cbf022",
+            "web": "1:412565694599:web:f516c8075d58ca5fcbf022",
+            "windows": "1:412565694599:web:11095999a7b61c49cbf022"
+          }
+        }
+      }
+    }
   }
 }

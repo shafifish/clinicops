@@ -1,7 +1,9 @@
-import 'package:flutter/material.dart';
+
+import 'package:material_ui/material_ui.dart';
 
 import '../app_routes.dart';
 import '../data.dart';
+import '../services/auth_service.dart';
 import '../widgets/app_nav.dart';
 
 /// UI-02 Dashboard (FR5 daily activity, FR6 task summary).
@@ -13,6 +15,28 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
+  Future<void> _signOut() async {
+    try {
+      await AuthService().signOut();
+
+      if (!mounted) return;
+
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        AppRoutes.login,
+        (route) => false,
+      );
+    } catch (_) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to sign out. Try again.'),
+        ),
+      );
+    }
+  }
+
   Future<void> _addActivity() async {
     final typeOptions = ['Delivery', 'Maintenance', 'Patient care', 'Note'];
     var type = typeOptions.first;
@@ -77,6 +101,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final stamp =
           '${now.hour.toString().padLeft(2, '0')}:'
           '${now.minute.toString().padLeft(2, '0')}';
+
       setState(() {
         AppData.activities.add(
           Activity(
@@ -87,11 +112,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         );
       });
-      if (!mounted) return;
+
+      if (!mounted) {
+        description.dispose();
+        return;
+      }
+
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Activity saved')),
       );
     }
+
     description.dispose();
   }
 
@@ -129,7 +160,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final colors = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Dashboard')),
+      appBar: AppBar(
+        title: const Text('Dashboard'),
+        actions: [
+          IconButton(
+            tooltip: 'Sign out',
+            onPressed: _signOut,
+            icon: const Icon(Icons.logout),
+          ),
+        ],
+      ),
       bottomNavigationBar: const AppNav(current: 0),
       body: Center(
         child: ConstrainedBox(
