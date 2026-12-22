@@ -5,6 +5,7 @@ import '../app_services.dart';
 import '../data.dart';
 import '../domain/report/report.dart';
 import '../utils/date_format.dart';
+import '../services/handover_service.dart';
 import 'ai_review_screen.dart';
 
 /// UI-05 Shift Handover (FR7).
@@ -17,7 +18,10 @@ class HandoverScreen extends StatefulWidget {
 
 class _HandoverScreenState extends State<HandoverScreen> {
   final _notes = TextEditingController();
+
   String _shift = 'Morning to Evening';
+  final Set<String> _selectedTasks = {};
+  bool _saving = false;
 
   @override
   void dispose() {
@@ -25,41 +29,103 @@ class _HandoverScreenState extends State<HandoverScreen> {
     super.dispose();
   }
 
-  /// Unfinished tasks, stock rows with a difference, and the staff note.
+  List<Task> get _selectedTaskRecords => AppData.openTasks
+      .where((task) => _selectedTasks.contains(task.title))
+      .toList();
+
+  List<Map<String, Object?>> get _selectedTaskData => [
+    for (final task in _selectedTaskRecords)
+      {
+        'title': task.title,
+        'status': task.status,
+        'due': isoDay(task.due),
+        'priority': task.priority,
+        'assignee': task.assignee,
+      },
+  ];
+
+  /// Builds the existing AI review arguments.
   AiReviewArgs _buildArgs() {
     final session = AppData.currentSession;
     final note = _notes.text.trim();
+
     return AiReviewArgs(
       title: 'Handover note',
       kind: ReportKind.handover,
       date: AppServices.reportDate,
-      stock: <Map<String, Object?>>[
+      stock: [
         for (final line in session.lines)
           if (line.difference != null && line.difference != 0)
-            <String, Object?>{
+            {
               'medicine': line.medicine,
               'expected': line.expected,
               'counted': line.counted,
               'difference': line.difference,
             },
       ],
-      tasks: <Map<String, Object?>>[
-        for (final t in AppData.openTasks)
-          <String, Object?>{
-            'title': t.title,
-            'status': t.status,
-            'due': isoDay(t.due),
-            'priority': t.priority,
-          },
-      ],
+      tasks: _selectedTaskData,
       note: note.isEmpty ? null : note,
     );
+  }
+
+  Future<void> _saveHandover() async {
+    final note = _notes.text.trim();
+
+    if (note.isEmpty && _selectedTasks.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter handover notes or select at least one task.'),
+        ),
+      );
+      return;
+    }
+
+    final service = AppServices.instance.handoverService;
+
+    if (service == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Handover service is unavailable.')),
+      );
+      return;
+    }
+
+    setState(() => _saving = true);
+
+    try {
+      await service.saveHandover(
+        shift: _shift,
+        notes: note,
+        selectedTasks: _selectedTaskData,
+        createdBy: AppServices.instance.userId,
+      );
+
+      if (!mounted) return;
+
+      _notes.clear();
+      setState(() {
+        _selectedTasks.clear();
+        _saving = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Handover saved successfully.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() => _saving = false);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Unable to save handover: $error')),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final open = AppData.openTasks;
+    final service = AppServices.instance.handoverService;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Shift Handover')),
@@ -72,7 +138,10 @@ class _HandoverScreenState extends State<HandoverScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('14 Nov 2026'),
+                  Text(
+                    MaterialLocalizations.of(context)
+                        .formatMediumDate(DateTime.now()),
+                  ),
                   DropdownButton<String>(
                     value: _shift,
                     items: const [
@@ -85,12 +154,16 @@ class _HandoverScreenState extends State<HandoverScreen> {
                         child: Text('Evening to Morning'),
                       ),
                     ],
-                    onChanged: (value) =>
-                        setState(() => _shift = value ?? _shift),
+                    onChanged: (value) {
+                      if (value != null) {
+                        setState(() => _shift = value);
+                      }
+                    },
                   ),
                 ],
               ),
               const SizedBox(height: 12),
+
               TextField(
                 controller: _notes,
                 maxLines: 4,
@@ -99,22 +172,37 @@ class _HandoverScreenState extends State<HandoverScreen> {
                   alignLabelWithHint: true,
                 ),
               ),
+
               const SizedBox(height: 20),
+
               Text(
                 'Unfinished tasks (from FR6)',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 8),
+
               if (open.isEmpty)
                 const Text('Nothing outstanding.')
               else
                 for (final task in open)
                   Card(
                     margin: const EdgeInsets.only(bottom: 8),
-                    child: ListTile(
-                      dense: true,
+                    child: CheckboxListTile(
+                      value: _selectedTasks.contains(task.title),
+                      onChanged: (selected) {
+                        setState(() {
+                          if (selected == true) {
+                            _selectedTasks.add(task.title);
+                          } else {
+                            _selectedTasks.remove(task.title);
+                          }
+                        });
+                      },
                       title: Text(task.title),
-                      trailing: Text(
+                      subtitle: Text(
+                        '${task.assignee} • ${task.priority} priority',
+                      ),
+                      secondary: Text(
                         task.isOverdue ? 'Overdue' : task.status,
                         style: TextStyle(
                           fontSize: 12,
@@ -123,7 +211,9 @@ class _HandoverScreenState extends State<HandoverScreen> {
                       ),
                     ),
                   ),
+
               const SizedBox(height: 20),
+
               Row(
                 children: [
                   Expanded(
@@ -140,24 +230,83 @@ class _HandoverScreenState extends State<HandoverScreen> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: FilledButton(
-                      onPressed: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Handover saved')),
-                        );
-                      },
-                      child: const Text('Save handover'),
+                      onPressed: _saving ? null : _saveHandover,
+                      child: _saving
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Text('Save handover'),
                     ),
                   ),
                 ],
               ),
+
+              const SizedBox(height: 24),
+              const Divider(),
               const SizedBox(height: 12),
+
               Text(
-                'Draft with AI opens the review screen. Nothing is saved '
-                'until it is approved.',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: colors.onSurfaceVariant,
+                'Previously saved handovers',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+
+              if (service == null)
+                const Text('Handover service is unavailable.')
+              else
+                StreamBuilder<List<HandoverRecord>>(
+                  stream: service.watchHandovers(),
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return const Text('Unable to retrieve saved handovers.');
+                    }
+
+                    if (snapshot.connectionState == ConnectionState.waiting &&
+                        !snapshot.hasData) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+
+                    final records = snapshot.data ?? [];
+
+                    if (records.isEmpty) {
+                      return const Text('No saved handovers yet.');
+                    }
+
+                    return Column(
+                      children: [
+                        for (final record in records)
+                          Card(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            child: ListTile(
+                              title: Text(record.shift),
+                              subtitle: Text(
+                                [
+                                  if (record.notes.isNotEmpty) record.notes,
+                                  if (record.selectedTasks.isEmpty)
+                                    'No tasks selected',
+                                  ...record.selectedTasks.map(
+                                    (task) =>
+                                        '• ${task['title'] ?? 'Untitled task'}',
+                                  ),
+                                  isoDay(record.createdAt),
+                                ].join('\n'),
+                              ),
+                              isThreeLine: true,
+                            ),
+                          ),
+                      ],
+                    );
+                  },
                 ),
+
+              const SizedBox(height: 12),
+
+              Text(
+                'Draft with AI opens the review screen. AI-generated '
+                'content is not saved until it is approved.',
+                style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
               ),
             ],
           ),

@@ -15,6 +15,7 @@ import 'screens/report_history_screen.dart';
 import 'screens/reports_screen.dart';
 import 'screens/stock_screen.dart';
 import 'screens/tasks_screen.dart';
+import 'services/handover_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,9 +26,10 @@ Future<void> main() async {
 
   // The approver and the AI limit follow whoever is signed in (FR13, NFR13).
   AppServices.instance = AppServices.demo(
-    userId: _signedInUserId,
-    approverName: _signedInName,
-  );
+  userId: _signedInUserId,
+  approverName: _signedInName,
+  handoverService: HandoverService(),
+);
 
   runApp(const ClinicOpsApp());
 }
