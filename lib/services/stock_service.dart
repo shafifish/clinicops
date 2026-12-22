@@ -1,4 +1,3 @@
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../logic/discrepancy.dart';
@@ -24,8 +23,7 @@ class StockService {
     return _expected
         .orderBy('medicineName')
         .snapshots()
-        .map((snapshot) =>
-            snapshot.docs.map(ExpectedItem.fromDoc).toList());
+        .map((snapshot) => snapshot.docs.map(ExpectedItem.fromDoc).toList());
   }
 
   Map<String, dynamic> _expectedData(
@@ -46,13 +44,16 @@ class StockService {
   }
 
   Future<void> addExpected(String name, int qty, String uid) {
-    if (name.trim().isEmpty || qty < 0) {
+    final trimmedName = name.trim();
+    final slug = medicineSlug(trimmedName);
+
+    if (trimmedName.isEmpty || slug.isEmpty || qty < 0) {
       throw ArgumentError('Invalid expected stock details.');
     }
 
     return _expected
-        .doc(medicineSlug(name))
-        .set(_expectedData(name, qty, uid, 'manual', null));
+        .doc(slug)
+        .set(_expectedData(trimmedName, qty, uid, 'manual', null));
   }
 
   Future<void> importExpected(
@@ -60,22 +61,40 @@ class StockService {
     String uid,
     String fileName,
   ) async {
-    final batch = _db.batch();
+    if (rows.isEmpty) {
+      throw ArgumentError('The import contains no valid rows.');
+    }
 
+    final batch = _db.batch();
+    final seenSlugs = <String, String>{};
+
+    // Validate every row before writing anything.
     for (final row in rows) {
-      if (row.medicineName.trim().isEmpty || row.quantity < 0) {
-        throw ArgumentError('Invalid expected stock row.');
+      final name = row.medicineName.trim();
+      final slug = medicineSlug(name);
+
+      if (name.isEmpty || slug.isEmpty || row.quantity < 0) {
+        throw ArgumentError(
+          'Invalid expected stock row: ${row.medicineName}.',
+        );
       }
 
+      // Different names can produce the same Firestore document ID.
+      // Reject them rather than silently overwriting an earlier row.
+      if (seenSlugs.containsKey(slug)) {
+        final previousName = seenSlugs[slug];
+
+        throw ArgumentError(
+          'Duplicate medicine entries: "$previousName" and "$name" '
+          'refer to the same stock item.',
+        );
+      }
+
+      seenSlugs[slug] = name;
+
       batch.set(
-        _expected.doc(medicineSlug(row.medicineName)),
-        _expectedData(
-          row.medicineName,
-          row.quantity,
-          uid,
-          'import',
-          fileName,
-        ),
+        _expected.doc(slug),
+        _expectedData(name, row.quantity, uid, 'import', fileName),
       );
     }
 
@@ -85,38 +104,46 @@ class StockService {
   // ------------------------------------------------------------
   // Stock-count sessions (FR1)
 
-  Future<String?> findDraft(String uid) async {
-    final snapshot =
-        await _sessions.where('createdBy', isEqualTo: uid).get();
+  /// Returns the current shared draft.
+  ///
+  /// All active staff can access the same draft.
+  Future<String?> findDraft() async {
+    final snapshot = await _sessions
+        .where('status', isEqualTo: 'draft')
+        .limit(1)
+        .get();
 
-    for (final doc in snapshot.docs) {
-      if (doc.data()['status'] == 'draft') {
-        return doc.id;
-      }
+    if (snapshot.docs.isEmpty) {
+      return null;
     }
 
-    return null;
+    return snapshot.docs.first.id;
   }
 
+  /// Creates a shared draft if one does not already exist.
+  ///
+  /// The original creator remains recorded in createdBy.
   Future<String> createDraft(String uid) async {
-    final ref = await _sessions.add({
+    final existingDraftId = await findDraft();
+
+    if (existingDraftId != null) {
+      return existingDraftId;
+    }
+
+    final draft = await _sessions.add({
       'createdBy': uid,
       'status': 'draft',
       'sessionDate': FieldValue.serverTimestamp(),
       'itemCount': 0,
       'discrepancyCount': 0,
+      'countRevision': 0,
     });
 
-    return ref.id;
+    return draft.id;
   }
 
-  Future<String> getOrCreateDraft(String uid) async {
-    final existingDraft = await findDraft(uid);
-
-    if (existingDraft != null) {
-      return existingDraft;
-    }
-
+  /// Allows all staff to continue the same existing draft.
+  Future<String> getOrCreateDraft(String uid) {
     return createDraft(uid);
   }
 
@@ -129,8 +156,7 @@ class StockService {
         .collection('counts')
         .orderBy('medicineName')
         .snapshots()
-        .map((snapshot) =>
-            snapshot.docs.map(CountEntry.fromDoc).toList());
+        .map((snapshot) => snapshot.docs.map(CountEntry.fromDoc).toList());
   }
 
   Future<void> saveCount(
@@ -138,61 +164,129 @@ class StockService {
     ExpectedItem item,
     int counted,
     String uid,
-  ) {
+  ) async {
     if (counted < 0) {
       throw ArgumentError('Count cannot be negative.');
     }
 
-    final result =
-        calculateDiscrepancy(item.expectedQuantity, counted);
+    final result = calculateDiscrepancy(item.expectedQuantity, counted);
 
     if (result == null) {
       throw ArgumentError('Unable to calculate discrepancy.');
     }
 
-    return _sessions
-        .doc(sessionId)
-        .collection('counts')
-        .doc(item.id)
-        .set({
-      'expectedStockId': item.id,
-      'medicineName': item.medicineName,
-      'expectedQuantity': item.expectedQuantity,
-      'countedQuantity': counted,
-      'difference': result.difference,
-      'status': result.status.name,
-      'userId': uid,
-      'countDate': FieldValue.serverTimestamp(),
+    final sessionRef = _sessions.doc(sessionId);
+    final countRef = sessionRef.collection('counts').doc(item.id);
+
+    await _db.runTransaction((transaction) async {
+      // Read the parent session before writing either document.
+      final sessionSnapshot = await transaction.get(sessionRef);
+
+      if (!sessionSnapshot.exists) {
+        throw StateError('Stock-count session does not exist.');
+      }
+
+      final sessionData = sessionSnapshot.data()!;
+
+      if (sessionData['status'] != 'draft') {
+        throw StateError('This stock-count session is no longer open.');
+      }
+
+      final currentRevision =
+          (sessionData['countRevision'] as num?)?.toInt() ?? 0;
+
+      // Save the medicine count and increment the session revision
+      // together, so finishing the session can detect concurrent saves.
+      transaction.set(countRef, {
+        'expectedStockId': item.id,
+        'medicineName': item.medicineName,
+        'expectedQuantity': item.expectedQuantity,
+        'countedQuantity': counted,
+        'difference': result.difference,
+        'status': result.status.name,
+        'userId': uid,
+        'countDate': FieldValue.serverTimestamp(),
+      });
+
+      transaction.update(
+        sessionRef,
+        {'countRevision': currentRevision + 1},
+      );
     });
   }
 
   // ------------------------------------------------------------
-  // Finish session
+  // Finish session (FR1)
 
   Future<({int items, int discrepancies})> finishSession(
     String sessionId,
   ) async {
-    final counts =
-        await _sessions.doc(sessionId).collection('counts').get();
+    final sessionRef = _sessions.doc(sessionId);
+    final countsRef = sessionRef.collection('counts');
 
-    if (counts.docs.isEmpty) {
+    // Read the session revision before reading its count records.
+    final initialSession = await sessionRef.get();
+
+    if (!initialSession.exists) {
+      throw StateError('Stock-count session does not exist.');
+    }
+
+    if (initialSession.data()?['status'] != 'draft') {
+      throw StateError(
+        'This stock-count session has already been finished.',
+      );
+    }
+
+    final initialRevision =
+        (initialSession.data()?['countRevision'] as num?)?.toInt() ?? 0;
+
+    final countsSnapshot = await countsRef.get();
+
+    if (countsSnapshot.docs.isEmpty) {
       throw StateError('Record at least one count first.');
     }
 
-    final discrepancyCount = counts.docs
+    final itemCount = countsSnapshot.docs.length;
+
+    final discrepancyCount = countsSnapshot.docs
         .where((doc) => doc.data()['status'] != 'none')
         .length;
 
-    await _sessions.doc(sessionId).update({
-      'status': 'finished',
-      'finishedAt': FieldValue.serverTimestamp(),
-      'itemCount': counts.docs.length,
-      'discrepancyCount': discrepancyCount,
-    });
+    // Verify that no count was added or changed while the count list
+    // was being read. saveCount() also updates countRevision, so
+    // concurrent saves conflict with this transaction.
+    return _db.runTransaction((transaction) async {
+      final currentSession = await transaction.get(sessionRef);
 
-    return (
-      items: counts.docs.length,
-      discrepancies: discrepancyCount,
-    );
+      if (!currentSession.exists) {
+        throw StateError('Stock-count session does not exist.');
+      }
+
+      final currentData = currentSession.data()!;
+
+      if (currentData['status'] != 'draft') {
+        throw StateError(
+          'This stock-count session has already been finished.',
+        );
+      }
+
+      final currentRevision =
+          (currentData['countRevision'] as num?)?.toInt() ?? 0;
+
+      if (currentRevision != initialRevision) {
+        throw StateError(
+          'Stock counts changed while finishing. Please try again.',
+        );
+      }
+
+      transaction.update(sessionRef, {
+        'status': 'finished',
+        'finishedAt': FieldValue.serverTimestamp(),
+        'itemCount': itemCount,
+        'discrepancyCount': discrepancyCount,
+      });
+
+      return (items: itemCount, discrepancies: discrepancyCount);
+    });
   }
 }
