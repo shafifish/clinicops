@@ -32,7 +32,24 @@ const dailyPayload = () => ({
   tasks: [{ title: 'Recount ORS', status: 'Pending', due: '2026-11-12', priority: 'High', assignee: 'Siti' }],
 });
 
+// A fuller day: 10 stock rows, 1 activity, 1 task. The total is 12 rows but the
+// largest section is only 10, so a check that used the largest section would
+// get this wrong. No number in the data is 12 or 13 (the date is 14 Nov).
+const bigDailyPayload = () => ({
+  kind: 'daily',
+  date: '2026-11-14',
+  language: 'en',
+  stock: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'].map((letter, i) => ({
+    medicine: `Medicine ${letter}`,
+    expected: 100 + i * 10,
+    counted: 100 + i * 10,
+    difference: 0,
+  })),
+  activities: [{ time: '09:15', type: 'Delivery', description: 'Boxes checked' }],
+  tasks: [{ title: 'Recount ORS', status: 'Pending', due: '2026-11-18', priority: 'High' }],
+});
+
 const GOOD_DAILY =
   'Stock\nLoratadine 10mg expected 20, counted 22, difference 2.\nActivities\n09:15 Delivery: Boxes checked.\nTasks\nRecount ORS is pending, due 12 Nov, High priority.';
 
-module.exports = { makeDeps, dailyPayload, GOOD_DAILY, NOW };
+module.exports = { makeDeps, dailyPayload, bigDailyPayload, GOOD_DAILY, NOW };

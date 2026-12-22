@@ -10,6 +10,15 @@ function numbersIn(value, found) {
 }
 
 /**
+ * Highest whole number a reply may use just for counting the records: the
+ * TOTAL rows across all three sections (stock + activities + tasks), not the
+ * largest section. The app's ReplyChecker.rowCeiling must give the same answer.
+ */
+function rowCeiling(p) {
+  return p.stock.length + p.activities.length + p.tasks.length;
+}
+
+/**
  * Server-side mirror of the app's ReplyChecker: empty reply, missing headings,
  * numbers that are not in the source data (NFR4).
  * Returns { ok, problems }.
@@ -38,10 +47,10 @@ function checkReply(reply, p) {
   const allowed = new Set();
   numbersIn({ date: p.date, stock: p.stock, activities: p.activities, tasks: p.tasks, note: p.note }, allowed);
   // A summary may count the rows it was given ("3 tasks are still open"), so
-  // whole numbers from 0 up to the number of rows are allowed too. Any other
-  // number that is not in the records is still rejected (NFR4).
-  const rowCount = p.stock.length + p.activities.length + p.tasks.length;
-  for (let n = 0; n <= rowCount; n += 1) allowed.add(n);
+  // whole numbers from 0 up to the total number of rows (all three sections
+  // added together) are allowed too. Any other number that is not in the
+  // records is still rejected (NFR4).
+  for (let n = 0; n <= rowCeiling(p); n += 1) allowed.add(n);
   const cleaned = text.replace(/^\s*\d+[.)]\s/gm, '');
   const bad = [];
   for (const m of cleaned.matchAll(/\d+/g)) {
@@ -52,4 +61,4 @@ function checkReply(reply, p) {
   return { ok: problems.length === 0, problems };
 }
 
-module.exports = { checkReply };
+module.exports = { checkReply, rowCeiling };
