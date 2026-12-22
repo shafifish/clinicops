@@ -54,10 +54,23 @@ service cloud.firestore {
       }
     }
 
+    match /reports/{id} {
+      allow read: if signedIn();
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasAll(['status', 'body', 'approvedBy', 'approvedAt'])
+        && request.resource.data.status == 'approved'
+        && request.resource.data.body is string
+        && request.resource.data.body.matches('(?s).*\\S.*')
+        && request.resource.data.approvedBy is string
+        && request.resource.data.approvedBy.size() > 0
+        && request.resource.data.approvedAt != null;
+    }
+
     // Other modules: signed-in users only.
     match /{col}/{doc} {
       allow read, write: if signedIn()
-        && col in ['tasks', 'activities', 'handovers', 'reports', 'aiDrafts'];
+        && col in ['tasks', 'activities', 'handovers'];
     }
   }
 }
