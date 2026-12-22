@@ -1,4 +1,4 @@
-# Miscellaneous
+﻿# Miscellaneous
 *.class
 *.log
 *.pyc
@@ -75,3 +75,13 @@ doc/api/
 
 .flutter-plugins
 .flutter-plugins-dependencies
+
+# Local Flutter and Firebase emulator files
+.dart_tool/
+build/
+coverage/
+.firebaserc
+.firebase/
+*.log
+
+node_modules/
