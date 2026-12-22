@@ -247,7 +247,135 @@ test('users: own document readable only, never writable', async () => {
   );
 });
 
-test('signed-in users can read reports', async () => { await assertSucceeds(getDoc(doc(staff(), 'reports/r1'))); await assertSucceeds(getDoc(doc(staff2(), 'reports/r1'))); });
-test('only valid approved reports can be created', async () => { const valid = { kind: 'daily', date: new Date(), type: 'aiAssisted', status: 'approved', body: 'Daily report', approvedBy: 'Siti', approvedAt: new Date() }; await assertSucceeds(setDoc(doc(staff(), 'reports/r1'), valid)); await assertFails(setDoc(doc(staff(), 'reports/r2'), { ...valid, status: 'saved' })); await assertFails(setDoc(doc(staff(), 'reports/r3'), { ...valid, body: '' })); await assertFails(setDoc(doc(staff(), 'reports/r6'), { ...valid, body: '   ' })); const missingApprover = { ...valid }; delete missingApprover.approvedBy; await assertFails(setDoc(doc(staff(), 'reports/r4'), missingApprover)); const missingTime = { ...valid }; delete missingTime.approvedAt; await assertFails(setDoc(doc(staff(), 'reports/r5'), missingTime)); });
-test('reports cannot be updated or deleted', async () => { await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'reports/r1'), { status: 'approved', body: 'Report', approvedBy: 'Siti', approvedAt: new Date() })); await assertFails(updateDoc(doc(staff(), 'reports/r1'), { body: 'Changed' })); await assertFails(deleteDoc(doc(staff(), 'reports/r1'))); });
-test('aiUsage and aiLogs are inaccessible to signed-in clients', async () => { for (const collection of ['aiUsage', 'aiLogs']) { await assertFails(getDoc(doc(staff(), collection + '/r1'))); await assertFails(setDoc(doc(staff(), collection + '/r1'), { value: 1 })); } });
+test('signed-in users can read reports', async () => {
+  await assertSucceeds(
+    getDoc(doc(staff(), 'reports/r1')),
+  );
+
+  await assertSucceeds(
+    getDoc(doc(staff2(), 'reports/r1')),
+  );
+});
+
+test('reports accept only valid type and status combinations', async () => {
+  const standardSaved = {
+    kind: 'daily',
+    date: new Date(),
+    type: 'standard',
+    status: 'saved',
+    body: 'Daily report',
+  };
+
+  const aiApproved = {
+    kind: 'daily',
+    date: new Date(),
+    type: 'aiAssisted',
+    status: 'approved',
+    body: 'AI-assisted report',
+    approvedBy: 'Siti',
+    approvedAt: new Date(),
+  };
+
+  // Valid combinations
+  await assertSucceeds(
+    setDoc(doc(staff(), 'reports/standard-saved'), standardSaved),
+  );
+
+  await assertSucceeds(
+    setDoc(doc(staff(), 'reports/ai-approved'), aiApproved),
+  );
+
+  // Invalid type/status combinations
+  await assertFails(
+    setDoc(doc(staff(), 'reports/standard-approved'), {
+      ...standardSaved,
+      status: 'approved',
+      approvedBy: 'Siti',
+      approvedAt: new Date(),
+    }),
+  );
+
+  await assertFails(
+    setDoc(doc(staff(), 'reports/ai-saved'), {
+      ...aiApproved,
+      status: 'saved',
+    }),
+  );
+
+  // Invalid content
+  await assertFails(
+    setDoc(doc(staff(), 'reports/empty'), {
+      ...standardSaved,
+      body: '',
+    }),
+  );
+
+  await assertFails(
+    setDoc(doc(staff(), 'reports/whitespace'), {
+      ...standardSaved,
+      body: '   ',
+    }),
+  );
+
+  // Missing approval information
+  const missingApprover = { ...aiApproved };
+  delete missingApprover.approvedBy;
+
+  await assertFails(
+    setDoc(doc(staff(), 'reports/missing-approver'), missingApprover),
+  );
+
+  const missingTime = { ...aiApproved };
+  delete missingTime.approvedAt;
+
+  await assertFails(
+    setDoc(doc(staff(), 'reports/missing-time'), missingTime),
+  );
+
+  // Whitespace-only approver name
+  const whitespaceApprover = {
+    ...aiApproved,
+    approvedBy: '   ',
+  };
+
+  await assertFails(
+    setDoc(
+      doc(staff(), 'reports/whitespace-approver'),
+      whitespaceApprover,
+    ),
+  );
+});
+
+test('reports cannot be updated or deleted', async () => {
+  await env.withSecurityRulesDisabled((c) =>
+    setDoc(doc(c.firestore(), 'reports/r1'), {
+      type: 'aiAssisted',
+      status: 'approved',
+      body: 'Report',
+      approvedBy: 'Siti',
+      approvedAt: new Date(),
+    }),
+  );
+
+  await assertFails(
+    updateDoc(doc(staff(), 'reports/r1'), {
+      body: 'Changed',
+    }),
+  );
+
+  await assertFails(
+    deleteDoc(doc(staff(), 'reports/r1')),
+  );
+});
+
+test('aiUsage and aiLogs are inaccessible to signed-in clients', async () => {
+  for (const collection of ['aiUsage', 'aiLogs']) {
+    await assertFails(
+      getDoc(doc(staff(), collection + '/r1')),
+    );
+
+    await assertFails(
+      setDoc(doc(staff(), collection + '/r1'), { value: 1 }),
+    );
+  }
+});

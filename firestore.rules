@@ -58,13 +58,25 @@ service cloud.firestore {
       allow read: if signedIn();
 
       allow create: if signedIn()
-        && request.resource.data.keys().hasAll(['status', 'body', 'approvedBy', 'approvedAt'])
-        && request.resource.data.status == 'approved'
         && request.resource.data.body is string
         && request.resource.data.body.matches('(?s).*\\S.*')
-        && request.resource.data.approvedBy is string
-        && request.resource.data.approvedBy.size() > 0
-        && request.resource.data.approvedAt != null;
+        && (
+          (
+            request.resource.data.status == 'approved'
+            && request.resource.data.type == 'aiAssisted'
+            && request.resource.data.approvedBy is string
+            && request.resource.data.approvedBy.size() > 0
+            && request.resource.data.approvedBy.matches('(?s).*\\S.*')
+            && request.resource.data.approvedAt != null
+          )
+          ||
+          (
+            request.resource.data.status == 'saved'
+            && request.resource.data.type == 'standard'
+          )
+        );
+
+      allow update, delete: if false;
     }
 
     // Other modules: signed-in users only.
