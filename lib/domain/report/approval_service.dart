@@ -7,6 +7,7 @@ enum ApprovalOutcome {
   alreadyApproved,
   emptyContent,
   notConfirmed,
+  missingApprover,
   saveFailed,
 }
 
@@ -34,7 +35,10 @@ class ApprovalService {
     required DateTime now,
   }) async {
     if (_approved.containsKey(draft.id)) {
-      return ApprovalResult(ApprovalOutcome.alreadyApproved, _approved[draft.id]);
+      return ApprovalResult(
+        ApprovalOutcome.alreadyApproved,
+        _approved[draft.id],
+      );
     }
     if (_inFlight.contains(draft.id)) {
       return const ApprovalResult(ApprovalOutcome.alreadyApproved);
@@ -42,6 +46,11 @@ class ApprovalService {
     if (!confirmed) return const ApprovalResult(ApprovalOutcome.notConfirmed);
     if (finalText.trim().isEmpty) {
       return const ApprovalResult(ApprovalOutcome.emptyContent);
+    }
+
+    final approver = approverName.trim();
+    if (approver.isEmpty) {
+      return const ApprovalResult(ApprovalOutcome.missingApprover);
     }
 
     _inFlight.add(draft.id);
@@ -52,7 +61,7 @@ class ApprovalService {
       type: ReportType.aiAssisted,
       status: ReportStatus.approved,
       body: finalText.trim(),
-      approvedBy: approverName,
+      approvedBy: approver,
       approvedAt: now,
     );
     try {

@@ -13,13 +13,31 @@ void main() {
       date: DateTime(2026, 11, 14),
       language: AiLanguage.english,
       stock: [
-        {'medicine': 'Paracetamol 500mg', 'expected': 50, 'counted': 48, 'author': 'Siti', 'email': 'siti@x.com'}
+        {
+          'medicine': 'Paracetamol 500mg',
+          'expected': 50,
+          'counted': 48,
+          'author': 'Siti',
+          'email': 'siti@x.com',
+        },
       ],
       activities: [
-        {'time': '09:15', 'type': 'Delivery', 'description': 'Boxes checked', 'author': 'Siti', 'uid': 'u1'}
+        {
+          'time': '09:15',
+          'type': 'Delivery',
+          'description': 'Boxes checked',
+          'author': 'Siti',
+          'uid': 'u1',
+        },
       ],
       tasks: [
-        {'title': 'Recount ORS', 'status': 'Pending', 'due': DateTime(2026, 11, 12), 'priority': 'High', 'assignee': 'Siti'}
+        {
+          'title': 'Recount ORS',
+          'status': 'Pending',
+          'due': DateTime(2026, 11, 12),
+          'priority': 'High',
+          'assignee': 'Siti',
+        },
       ],
     );
     final json = p.toJson().toString();
@@ -51,5 +69,22 @@ void main() {
       note: '   ',
     );
     expect(p.isEmpty, isTrue);
+  });
+
+  test('difference is passed through when the app supplies it', () {
+    final p = builder.build(
+      kind: ReportKind.daily,
+      date: DateTime(2026, 11, 14),
+      language: AiLanguage.english,
+      stock: [
+        {
+          'medicine': 'Loratadine 10mg',
+          'expected': 20,
+          'counted': 22,
+          'difference': 2,
+        },
+      ],
+    );
+    expect(p.stock.first['difference'], 2);
   });
 }

@@ -10,7 +10,7 @@ import 'ai_payload.dart';
 class AiPayloadBuilder {
   const AiPayloadBuilder();
 
-  static const stockKeys = ['medicine', 'expected', 'counted'];
+  static const stockKeys = ['medicine', 'expected', 'counted', 'difference'];
   static const activityKeys = ['time', 'type', 'description'];
   static const taskKeys = ['title', 'status', 'due', 'priority'];
 
