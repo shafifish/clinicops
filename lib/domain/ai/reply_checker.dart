@@ -67,9 +67,16 @@ class ReplyChecker {
   }
 
   /// Whole numbers in [reply] that do not appear in the payload.
-  /// List markers like "1." at the start of a line are ignored.
+  /// List markers like "1." at the start of a line are ignored. Counting the
+  /// rows is allowed ("3 tasks are still open"), so every whole number from 0
+  /// up to the number of rows sent is accepted too.
   List<int> unsupportedNumbers(String reply, AiPayload payload) {
-    final allowed = payload.numbersInPayload();
+    final rowCount =
+        payload.stock.length + payload.activities.length + payload.tasks.length;
+    final allowed = <int>{
+      ...payload.numbersInPayload(),
+      for (var n = 0; n <= rowCount; n++) n,
+    };
     final cleaned = reply.replaceAll(RegExp(r'^\s*\d+[.)]\s', multiLine: true), '');
     final bad = <int>[];
     for (final m in RegExp(r'\d+').allMatches(cleaned)) {

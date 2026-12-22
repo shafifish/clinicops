@@ -46,6 +46,16 @@ void main() {
     expect(r.problems.join(), contains('25'));
   });
 
+  test('counting the rows is allowed, other invented numbers are not', () {
+    // the payload has 2 rows (1 stock, 1 task); 2 and 3 are not in the data
+    const counted = 'Stock: Loratadine 10mg expected 20, counted 22.\n'
+        'Tasks: Recount ORS. 2 items in total.';
+    expect(checker.check(counted, payload()).isOk, isTrue);
+    const invented = 'Stock: Loratadine 10mg expected 20, counted 22.\n'
+        'Tasks: Recount ORS. 3 items in total.';
+    expect(checker.check(invented, payload()).isOk, isFalse);
+  });
+
   test('list numbering is not treated as a quantity', () {
     const reply = '1. Stock: Loratadine 10mg expected 20, counted 22.\n2. Tasks: Recount ORS.';
     expect(checker.check(reply, payload()).isOk, isTrue);
