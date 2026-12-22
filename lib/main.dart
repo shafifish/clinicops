@@ -2,9 +2,11 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import 'firebase_options.dart';
 import 'app_routes.dart';
+import 'app_services.dart';
 import 'screens/ai_review_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/handover_screen.dart';
@@ -21,7 +23,25 @@ Future<void> main() async {
     options: DefaultFirebaseOptions.currentPlatform,
   );
 
+  // The approver and the AI limit follow whoever is signed in (FR13, NFR13).
+  AppServices.instance = AppServices.demo(
+    userId: _signedInUserId,
+    approverName: _signedInName,
+  );
+
   runApp(const ClinicOpsApp());
+}
+
+String _signedInUserId() =>
+    FirebaseAuth.instance.currentUser?.uid ?? 'unknown-user';
+
+/// Display name if the account has one, otherwise the email. Empty when
+/// nobody is signed in, which stops an approval instead of saving a wrong name.
+String _signedInName() {
+  final user = FirebaseAuth.instance.currentUser;
+  final name = user?.displayName?.trim();
+  if (name != null && name.isNotEmpty) return name;
+  return user?.email?.trim() ?? '';
 }
 
 class ClinicOpsApp extends StatelessWidget {
@@ -34,97 +54,100 @@ class ClinicOpsApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'ClinicOps',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF00695C),
+    return Provider<AppServices>.value(
+      value: AppServices.instance,
+      child: MaterialApp(
+        title: 'ClinicOps',
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(
+          useMaterial3: true,
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: const Color(0xFF00695C),
+          ),
+          inputDecorationTheme: const InputDecorationTheme(
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
         ),
-        inputDecorationTheme: const InputDecorationTheme(
-          border: OutlineInputBorder(),
-          isDense: true,
-        ),
-      ),
-      initialRoute: AppRoutes.login,
-      onGenerateRoute: (settings) {
-        final authenticated = isAuthenticated?.call() ??
-            (FirebaseAuth.instance.currentUser != null);
+        initialRoute: AppRoutes.login,
+        onGenerateRoute: (settings) {
+          final authenticated = isAuthenticated?.call() ??
+              (FirebaseAuth.instance.currentUser != null);
 
-        final routeName = settings.name;
+          final routeName = settings.name;
 
-        if (!authenticated && routeName != AppRoutes.login) {
-          return MaterialPageRoute(
-            builder: (_) => const LoginScreen(),
-            settings: const RouteSettings(name: AppRoutes.login),
-          );
-        }
-
-        if (authenticated && routeName == AppRoutes.login) {
-          return MaterialPageRoute(
-            builder: (_) => const DashboardScreen(),
-            settings: const RouteSettings(name: AppRoutes.dashboard),
-          );
-        }
-
-        switch (routeName) {
-          case AppRoutes.login:
+          if (!authenticated && routeName != AppRoutes.login) {
             return MaterialPageRoute(
               builder: (_) => const LoginScreen(),
-              settings: settings,
+              settings: const RouteSettings(name: AppRoutes.login),
             );
+          }
 
-          case AppRoutes.dashboard:
+          if (authenticated && routeName == AppRoutes.login) {
             return MaterialPageRoute(
               builder: (_) => const DashboardScreen(),
-              settings: settings,
+              settings: const RouteSettings(name: AppRoutes.dashboard),
             );
+          }
 
-          case AppRoutes.stock:
-            return MaterialPageRoute(
-              builder: (_) => const StockScreen(),
-              settings: settings,
-            );
+          switch (routeName) {
+            case AppRoutes.login:
+              return MaterialPageRoute(
+                builder: (_) => const LoginScreen(),
+                settings: settings,
+              );
 
-          case AppRoutes.tasks:
-            return MaterialPageRoute(
-              builder: (_) => const TasksScreen(),
-              settings: settings,
-            );
+            case AppRoutes.dashboard:
+              return MaterialPageRoute(
+                builder: (_) => const DashboardScreen(),
+                settings: settings,
+              );
 
-          case AppRoutes.handover:
-            return MaterialPageRoute(
-              builder: (_) => const HandoverScreen(),
-              settings: settings,
-            );
+            case AppRoutes.stock:
+              return MaterialPageRoute(
+                builder: (_) => const StockScreen(),
+                settings: settings,
+              );
 
-          case AppRoutes.reports:
-            return MaterialPageRoute(
-              builder: (_) => const ReportsScreen(),
-              settings: settings,
-            );
+            case AppRoutes.tasks:
+              return MaterialPageRoute(
+                builder: (_) => const TasksScreen(),
+                settings: settings,
+              );
 
-          case AppRoutes.aiReview:
-            return MaterialPageRoute(
-              builder: (_) => const AiReviewScreen(),
-              settings: settings,
-            );
+            case AppRoutes.handover:
+              return MaterialPageRoute(
+                builder: (_) => const HandoverScreen(),
+                settings: settings,
+              );
 
-          case AppRoutes.reportHistory:
-            return MaterialPageRoute(
-              builder: (_) => const ReportHistoryScreen(),
-              settings: settings,
-            );
+            case AppRoutes.reports:
+              return MaterialPageRoute(
+                builder: (_) => const ReportsScreen(),
+                settings: settings,
+              );
 
-          default:
-            return MaterialPageRoute(
-              builder: (_) => authenticated
-                  ? const DashboardScreen()
-                  : const LoginScreen(),
-            );
-        }
-      },
+            case AppRoutes.aiReview:
+              return MaterialPageRoute(
+                builder: (_) => const AiReviewScreen(),
+                settings: settings,
+              );
+
+            case AppRoutes.reportHistory:
+              return MaterialPageRoute(
+                builder: (_) => const ReportHistoryScreen(),
+                settings: settings,
+              );
+
+            default:
+              return MaterialPageRoute(
+                builder: (_) => authenticated
+                    ? const DashboardScreen()
+                    : const LoginScreen(),
+              );
+          }
+        },
+      ),
     );
   }
 }

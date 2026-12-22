@@ -1,7 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app_routes.dart';
+import '../app_services.dart';
 import '../data.dart';
+import '../domain/report/report.dart';
+import '../utils/date_format.dart';
+import 'ai_review_screen.dart';
 
 /// UI-05 Shift Handover (FR7).
 class HandoverScreen extends StatefulWidget {
@@ -21,29 +25,35 @@ class _HandoverScreenState extends State<HandoverScreen> {
     super.dispose();
   }
 
-  String _buildDraft() {
-    final open = AppData.openTasks;
-    final buffer = StringBuffer()
-      ..writeln('Handover, 14 Nov 2026, $_shift.')
-      ..writeln()
-      ..writeln(
-        '${AppData.activities.length} activities were recorded today, '
-        'including ${AppData.activities.first.description.toLowerCase()}',
-      )
-      ..writeln()
-      ..writeln('Unfinished work for the next shift:');
-    for (final task in open) {
-      buffer.writeln(
-        '- ${task.title} (${task.assignee}, ${task.status}'
-        '${task.isOverdue ? ', overdue' : ''})',
-      );
-    }
-    if (_notes.text.trim().isNotEmpty) {
-      buffer
-        ..writeln()
-        ..writeln('Notes from the outgoing shift: ${_notes.text.trim()}');
-    }
-    return buffer.toString();
+  /// Unfinished tasks, stock rows with a difference, and the staff note.
+  AiReviewArgs _buildArgs() {
+    final session = AppData.currentSession;
+    final note = _notes.text.trim();
+    return AiReviewArgs(
+      title: 'Handover note',
+      kind: ReportKind.handover,
+      date: AppServices.reportDate,
+      stock: <Map<String, Object?>>[
+        for (final line in session.lines)
+          if (line.difference != null && line.difference != 0)
+            <String, Object?>{
+              'medicine': line.medicine,
+              'expected': line.expected,
+              'counted': line.counted,
+              'difference': line.difference,
+            },
+      ],
+      tasks: <Map<String, Object?>>[
+        for (final t in AppData.openTasks)
+          <String, Object?>{
+            'title': t.title,
+            'status': t.status,
+            'due': isoDay(t.due),
+            'priority': t.priority,
+          },
+      ],
+      note: note.isEmpty ? null : note,
+    );
   }
 
   @override
@@ -121,10 +131,7 @@ class _HandoverScreenState extends State<HandoverScreen> {
                       onPressed: () => Navigator.pushNamed(
                         context,
                         AppRoutes.aiReview,
-                        arguments: {
-                          'title': 'Handover note',
-                          'draft': _buildDraft(),
-                        },
+                        arguments: _buildArgs(),
                       ),
                       icon: const Icon(Icons.auto_awesome),
                       label: const Text('Draft with AI'),
