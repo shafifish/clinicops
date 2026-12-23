@@ -26,5 +26,55 @@ jobs:
       - name: Analyze
         run: flutter analyze
 
-      - name: Run tests
-        run: flutter test
+      - name: Run tests with coverage
+        run: flutter test --coverage
+
+      # NFR7 and objective O4: at least 60% coverage of the business logic.
+      # The calculation is written out rather than using a third-party action
+      # so the numbers can be checked by hand against coverage/lcov.info.
+      - name: Check business-logic coverage (NFR7, minimum 60%)
+        run: |
+          awk '
+            /^SF:/          { keep = ($0 ~ /lib\/(domain|logic|models)\//) }
+            keep && /^LF:/  { split($0, a, ":"); lf += a[2] }
+            keep && /^LH:/  { split($0, a, ":"); lh += a[2] }
+            END {
+              if (lf == 0) {
+                print "No business-logic lines found in coverage/lcov.info";
+                exit 1
+              }
+              pct = 100 * lh / lf
+              printf "Business logic (lib/domain, lib/logic, lib/models): %d/%d = %.2f%%\n", lh, lf, pct
+              if (pct < 60) {
+                printf "FAIL: below the 60%% required by NFR7\n"
+                exit 1
+              }
+              printf "PASS: meets the 60%% required by NFR7\n"
+            }
+          ' coverage/lcov.info
+
+      # Course minimum for the whole application.
+      - name: Check overall coverage (minimum 30%)
+        run: |
+          awk '
+            /^LF:/ { split($0, a, ":"); lf += a[2] }
+            /^LH:/ { split($0, a, ":"); lh += a[2] }
+            END {
+              if (lf == 0) { print "coverage/lcov.info is empty"; exit 1 }
+              pct = 100 * lh / lf
+              printf "Overall: %d/%d = %.2f%%\n", lh, lf, pct
+              if (pct < 30) {
+                printf "FAIL: below the 30%% course minimum\n"
+                exit 1
+              }
+              printf "PASS: meets the 30%% course minimum\n"
+            }
+          ' coverage/lcov.info
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-lcov
+          path: coverage/lcov.info
+          if-no-files-found: warn
