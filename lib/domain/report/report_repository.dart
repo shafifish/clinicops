@@ -1,18 +1,23 @@
+
 import 'report.dart';
 
 class ReportRepositoryException implements Exception {
   ReportRepositoryException(this.message);
+
   final String message;
+
   @override
   String toString() => 'ReportRepositoryException: $message';
 }
 
-/// The app depends on this interface only. A Firestore version comes later.
+/// The app depends on this interface only.
 abstract class ReportRepository {
-  /// Throws [ReportRepositoryException] on failure. Never changes records.
+  /// Retrieves all saved reports.
   Future<List<Report>> listReports();
 
-  /// Saves one approved report. Saving the same id again must not create a
-  /// second record. Throws [ReportRepositoryException] on failure.
+  /// Saves a Standard report with Saved status.
+  Future<void> saveStandard(Report report);
+
+  /// Saves an AI-assisted report after staff approval.
   Future<void> saveApproved(Report report);
 }

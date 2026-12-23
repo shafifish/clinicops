@@ -4,8 +4,10 @@ import '../app_routes.dart';
 import '../app_services.dart';
 import '../data.dart';
 import '../domain/report/report.dart';
+import '../domain/stock/stock_session.dart';
 import '../utils/date_format.dart';
 import '../widgets/app_nav.dart';
+import '../services/report_pdf_service.dart';
 import 'ai_review_screen.dart';
 
 /// UI-06 Reports (FR8 generation, FR9 PDF export).
@@ -20,12 +22,229 @@ class _ReportsScreenState extends State<ReportsScreen> {
   bool _includeCounts = true;
   bool _includeActivities = true;
   bool _includeTasks = true;
-  String? _preview;
 
-  /// The records the AI may summarise. Staff names are not included here and
-  /// would be dropped by the payload builder anyway (NFR12).
+  DateTimeRange? _selectedPeriod;
+  Report? _standardReport;
+
+  String? _preview;
+  bool _isSaving = false;
+
+  final ReportPdfService _pdfService = ReportPdfService();
+
+  Future<List<({StockSessionSummary session, List<StockSessionLine> lines})>>
+  _loadStockRecords() async {
+    final page = await AppServices.instance.stockHistory.watchSessions().first;
+
+    final start = DateTime(_startDate.year, _startDate.month, _startDate.day);
+
+    final endExclusive = DateTime(
+      _endDate.year,
+      _endDate.month,
+      _endDate.day + 1,
+    );
+
+    final matchingSessions = page.sessions.where((session) {
+      return !session.date.isBefore(start) &&
+          session.date.isBefore(endExclusive);
+    }).toList();
+
+    final records =
+        <({StockSessionSummary session, List<StockSessionLine> lines})>[];
+
+    for (final session in matchingSessions) {
+      final lines = await AppServices.instance.stockHistory.linesFor(
+        session.id,
+      );
+
+      records.add((session: session, lines: lines));
+    }
+
+    return records;
+  }
+
+  DateTime get _startDate => _selectedPeriod?.start ?? DateTime.now();
+
+  DateTime get _endDate => _selectedPeriod?.end ?? DateTime.now();
+
+  Future<void> _selectPeriod() async {
+    final today = DateTime.now();
+
+    final result = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
+      initialDateRange:
+          _selectedPeriod ?? DateTimeRange(start: today, end: today),
+    );
+
+    if (result != null) {
+      setState(() {
+        _selectedPeriod = result;
+        _standardReport = null;
+        _preview = null;
+      });
+    }
+  }
+
+  /// Builds a Standard report using saved stock history and available
+  /// prototype data for activities and unfinished tasks.
+  ///
+  /// NOTE: Only stock records are currently retrieved from Firestore
+  /// and filtered by the selected reporting period. Activities and
+  /// tasks still use prototype in-memory data.
+  Future<void> _generateStandardReport() async {
+    try {
+      final stockRecords = _includeCounts
+          ? await _loadStockRecords()
+          : <({StockSessionSummary session, List<StockSessionLine> lines})>[];
+
+      if (!mounted) return;
+
+      final activities = _includeActivities ? AppData.activities : [];
+      final tasks = _includeTasks ? AppData.openTasks : [];
+
+      if (stockRecords.isEmpty && activities.isEmpty && tasks.isEmpty) {
+        _toast('No records available for the selected report sections.');
+        return;
+      }
+
+      final period = '${isoDay(_startDate)} to ${isoDay(_endDate)}';
+      final buffer = StringBuffer();
+
+      buffer.writeln('STANDARD DAILY REPORT');
+      buffer.writeln('Reporting period: $period');
+      buffer.writeln('');
+      buffer.writeln('1. STOCK COUNTS');
+
+      if (!_includeCounts) {
+        buffer.writeln('Stock counts were not selected.');
+      } else if (stockRecords.isEmpty) {
+        buffer.writeln('No completed stock sessions found for this period.');
+      } else {
+        for (final record in stockRecords) {
+          buffer.writeln('Session date: ${isoDay(record.session.date)}');
+
+          for (final line in record.lines) {
+            buffer.writeln(
+              '- ${line.medicineName}: '
+              'Expected ${line.expectedQuantity}, '
+              'Counted ${line.countedQuantity}, '
+              'Difference ${line.difference}',
+            );
+          }
+
+          buffer.writeln('');
+        }
+      }
+
+      buffer.writeln('');
+      buffer.writeln('2. DAILY ACTIVITIES');
+
+      if (activities.isEmpty) {
+        buffer.writeln('No activity records included.');
+      } else {
+        for (final activity in activities) {
+          buffer.writeln(
+            '- ${activity.time} | '
+            '${activity.type}: ${activity.description}',
+          );
+        }
+      }
+
+      buffer.writeln('');
+      buffer.writeln('3. UNFINISHED TASKS');
+
+      if (tasks.isEmpty) {
+        buffer.writeln('No unfinished tasks included.');
+      } else {
+        for (final task in tasks) {
+          buffer.writeln(
+            '- ${task.title} | '
+            'Status: ${task.status} | '
+            'Priority: ${task.priority} | '
+            'Due: ${isoDay(task.due)}',
+          );
+        }
+      }
+
+      buffer.writeln('');
+      buffer.writeln(
+        'Note: Stock counts are retrieved from saved stock history and '
+        'filtered by the reporting period. Activities and tasks still use '
+        'prototype in-memory data and are not filtered by the reporting period.',
+      );
+
+      final report = Report(
+        id: 'standard-${DateTime.now().microsecondsSinceEpoch}',
+        kind: ReportKind.daily,
+        date: _endDate,
+        reportingPeriod: period,
+        type: ReportType.standard,
+        status: ReportStatus.saved,
+        body: buffer.toString(),
+        createdBy: AppServices.instance.userId,
+      );
+
+      setState(() {
+        _standardReport = report;
+        _preview = report.body;
+      });
+
+      _toast('Standard report generated. Review it before saving.');
+    } catch (error) {
+      if (!mounted) return;
+      _toast('Could not generate report. Please try again.');
+    }
+  }
+
+  Future<void> _saveStandardReport() async {
+    final report = _standardReport;
+
+    if (report == null || _isSaving) return;
+
+    setState(() => _isSaving = true);
+
+    try {
+      await AppServices.instance.repository.saveStandard(report);
+
+      if (!mounted) return;
+
+      setState(() {
+        _standardReport = null;
+        _isSaving = false;
+      });
+
+      _toast('Standard report saved successfully.');
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() => _isSaving = false);
+
+      _toast('Could not save report. Please try again.');
+    }
+  }
+
+  Future<void> _exportPdf() async {
+    final report = _standardReport;
+
+    if (report == null) {
+      _toast('Generate a Standard report first.');
+      return;
+    }
+
+    try {
+      await _pdfService.previewPdf(report);
+    } catch (error) {
+      if (!mounted) return;
+      _toast('Could not export PDF. Please try again.');
+    }
+  }
+
+  /// The records the AI may summarise.
+  /// Staff names are not included (NFR12).
   AiReviewArgs _buildArgs() {
     final session = AppData.currentSession;
+
     return AiReviewArgs(
       title: 'Daily report',
       kind: ReportKind.daily,
@@ -43,31 +262,52 @@ class _ReportsScreenState extends State<ReportsScreen> {
           : const <Map<String, Object?>>[],
       activities: _includeActivities
           ? <Map<String, Object?>>[
-              for (final a in AppData.activities)
+              for (final activity in AppData.activities)
                 <String, Object?>{
-                  'time': a.time,
-                  'type': a.type,
-                  'description': a.description,
+                  'time': activity.time,
+                  'type': activity.type,
+                  'description': activity.description,
                 },
             ]
           : const <Map<String, Object?>>[],
       tasks: _includeTasks
           ? <Map<String, Object?>>[
-              for (final t in AppData.openTasks)
+              for (final task in AppData.openTasks)
                 <String, Object?>{
-                  'title': t.title,
-                  'status': t.status,
-                  'due': isoDay(t.due),
-                  'priority': t.priority,
+                  'title': task.title,
+                  'status': task.status,
+                  'due': isoDay(task.due),
+                  'priority': task.priority,
                 },
             ]
           : const <Map<String, Object?>>[],
     );
   }
 
+  Future<void> _generateAiDraft() async {
+    setState(() {
+      _standardReport = null;
+      _preview = null;
+    });
+
+    final result = await Navigator.pushNamed(
+      context,
+      AppRoutes.aiReview,
+      arguments: _buildArgs(),
+    );
+
+    if (!mounted) return;
+
+    if (result is String) {
+      setState(() => _preview = result);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+
+    final periodLabel = '${isoDay(_startDate)} to ${isoDay(_endDate)}';
 
     return Scaffold(
       appBar: AppBar(
@@ -88,53 +328,78 @@ class _ReportsScreenState extends State<ReportsScreen> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              const TextField(
-                readOnly: true,
-                decoration: InputDecoration(
-                  labelText: 'Period',
-                  hintText: '14 Nov 2026 to 14 Nov 2026',
-                ),
+              const Text(
+                'Data notice: Stock counts use saved stock history. '
+                'Activities and tasks still use in-memory demo data.',
+                style: TextStyle(color: Colors.orange),
               ),
               const SizedBox(height: 16),
+
+              OutlinedButton.icon(
+                onPressed: _selectPeriod,
+                icon: const Icon(Icons.calendar_month),
+                label: Text('Period: $periodLabel'),
+              ),
+
+              const SizedBox(height: 16),
+
               Text('Include', style: Theme.of(context).textTheme.titleMedium),
+
               CheckboxListTile(
                 dense: true,
                 value: _includeCounts,
                 title: const Text('Stock counts (FR1 to FR4)'),
-                onChanged: (v) =>
-                    setState(() => _includeCounts = v ?? true),
+                onChanged: (value) => setState(() {
+                  _includeCounts = value ?? true;
+                  _standardReport = null;
+                  _preview = null;
+                }),
               ),
+
               CheckboxListTile(
                 dense: true,
                 value: _includeActivities,
                 title: const Text('Daily activities (FR5)'),
-                onChanged: (v) =>
-                    setState(() => _includeActivities = v ?? true),
+                onChanged: (value) => setState(() {
+                  _includeActivities = value ?? true;
+                  _standardReport = null;
+                  _preview = null;
+                }),
               ),
+
               CheckboxListTile(
                 dense: true,
                 value: _includeTasks,
                 title: const Text('Tasks (FR6)'),
-                onChanged: (v) => setState(() => _includeTasks = v ?? true),
+                onChanged: (value) => setState(() {
+                  _includeTasks = value ?? true;
+                  _standardReport = null;
+                  _preview = null;
+                }),
               ),
+
               const SizedBox(height: 12),
+
+              FilledButton.icon(
+                onPressed: _generateStandardReport,
+                icon: const Icon(Icons.description),
+                label: const Text('Generate Standard report'),
+              ),
+
+              const SizedBox(height: 8),
+
               OutlinedButton.icon(
-                onPressed: () async {
-                  final result = await Navigator.pushNamed(
-                    context,
-                    AppRoutes.aiReview,
-                    arguments: _buildArgs(),
-                  );
-                  if (result is String) {
-                    setState(() => _preview = result);
-                  }
-                },
+                onPressed: _generateAiDraft,
                 icon: const Icon(Icons.auto_awesome),
                 label: const Text('Generate draft with AI'),
               ),
-              const SizedBox(height: 16),
+
+              const SizedBox(height: 20),
+
               Text('Preview', style: Theme.of(context).textTheme.titleMedium),
+
               const SizedBox(height: 6),
+
               Container(
                 width: double.infinity,
                 constraints: const BoxConstraints(minHeight: 110),
@@ -143,7 +408,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   border: Border.all(color: colors.outlineVariant),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Text(
+                child: SelectableText(
                   _preview ?? 'No report generated yet.',
                   style: TextStyle(
                     fontSize: 13,
@@ -151,27 +416,29 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   ),
                 ),
               ),
+
               const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: _preview == null ? null : () => _toast(
-                        'Report saved',
-                      ),
-                      child: const Text('Save report'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: _preview == null ? null : () => _toast(
-                        'PDF export is not wired up in the prototype',
-                      ),
-                      child: const Text('Export PDF'),
-                    ),
-                  ),
-                ],
+
+              OutlinedButton.icon(
+                onPressed: _standardReport == null || _isSaving
+                    ? null
+                    : _saveStandardReport,
+                icon: _isSaving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.save),
+                label: Text(_isSaving ? 'Saving...' : 'Save Standard report'),
+              ),
+
+              const SizedBox(height: 8),
+
+              OutlinedButton.icon(
+                onPressed: _standardReport == null ? null : _exportPdf,
+                icon: const Icon(Icons.picture_as_pdf),
+                label: const Text('Export PDF'),
               ),
             ],
           ),
