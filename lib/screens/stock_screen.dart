@@ -1,17 +1,18 @@
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_services.dart';
-import '../models/stock_models.dart';
-import '../services/stock_service.dart';
-import '../services/expected_stock_import_service.dart';
 import '../domain/stock/stock_history_repository.dart';
 import '../domain/stock/stock_session.dart';
+import '../models/stock_models.dart';
+import '../services/expected_stock_import_service.dart';
+import '../services/stock_service.dart';
 import '../widgets/app_nav.dart';
 
 /// UI-03 Stock Counting.
 /// Count tab = FR1 to FR3.
-/// History tab remains prototype data for FR4.
+/// History tab reads saved sessions through the FR4 repository.
 class StockScreen extends StatefulWidget {
   const StockScreen({super.key});
 
@@ -20,11 +21,11 @@ class StockScreen extends StatefulWidget {
 }
 
 class _StockScreenState extends State<StockScreen> {
+  StockHistoryFilter _historyFilter = StockHistoryFilter.all;
+
   final StockService _stockService = StockService();
   final ExpectedStockImportService _importService =
       ExpectedStockImportService();
-
-  StockHistoryFilter _historyFilter = StockHistoryFilter.all;
 
   late Future<String> _sessionFuture;
 
@@ -67,17 +68,16 @@ class _StockScreenState extends State<StockScreen> {
         appBar: AppBar(
           title: const Text('Stock Counting'),
           bottom: const TabBar(
-            tabs: [
-              Tab(text: 'Count'),
-              Tab(text: 'History'),
-            ],
+            tabs: [Tab(text: 'Count'), Tab(text: 'History')],
           ),
         ),
         bottomNavigationBar: const AppNav(current: 1),
         body: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 620),
-            child: TabBarView(children: [_buildCountTab(), _buildHistoryTab()]),
+            child: TabBarView(
+              children: [_buildCountTab(), _buildHistoryTab()],
+            ),
           ),
         ),
       ),
@@ -106,7 +106,8 @@ class _StockScreenState extends State<StockScreen> {
         return StreamBuilder<List<ExpectedItem>>(
           stream: _stockService.watchExpected(),
           builder: (context, expectedSnapshot) {
-            if (expectedSnapshot.connectionState == ConnectionState.waiting) {
+            if (expectedSnapshot.connectionState ==
+                ConnectionState.waiting) {
               return const Center(child: CircularProgressIndicator());
             }
 
@@ -123,8 +124,11 @@ class _StockScreenState extends State<StockScreen> {
             return StreamBuilder<List<CountEntry>>(
               stream: _stockService.watchCounts(sessionId),
               builder: (context, countSnapshot) {
-                if (countSnapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
+                if (countSnapshot.connectionState ==
+                    ConnectionState.waiting) {
+                  return const Center(
+                    child: CircularProgressIndicator(),
+                  );
                 }
 
                 if (countSnapshot.hasError) {
@@ -144,7 +148,8 @@ class _StockScreenState extends State<StockScreen> {
                   );
 
                   if (controller.text.isEmpty) {
-                    controller.text = entry.countedQuantity.toString();
+                    controller.text =
+                        entry.countedQuantity.toString();
                   }
                 }
 
@@ -271,7 +276,9 @@ class _StockScreenState extends State<StockScreen> {
           children: [
             Expanded(
               child: OutlinedButton(
-                onPressed: _busy ? null : () => _saveDraft(sessionId),
+                onPressed: _busy
+                    ? null
+                    : () => _saveDraft(sessionId),
                 child: const Text('Save draft'),
               ),
             ),
@@ -290,7 +297,10 @@ class _StockScreenState extends State<StockScreen> {
     );
   }
 
-  Widget _buildCountRow(ExpectedItem item, CountEntry? savedEntry) {
+  Widget _buildCountRow(
+    ExpectedItem item,
+    CountEntry? savedEntry,
+  ) {
     final controller = _controllers.putIfAbsent(
       item.id,
       () => TextEditingController(
@@ -299,9 +309,8 @@ class _StockScreenState extends State<StockScreen> {
     );
 
     final quantity = int.tryParse(controller.text);
-    final difference = quantity == null
-        ? null
-        : quantity - item.expectedQuantity;
+    final difference =
+        quantity == null ? null : quantity - item.expectedQuantity;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -325,7 +334,9 @@ class _StockScreenState extends State<StockScreen> {
           ),
           SizedBox(
             width: 44,
-            child: Center(child: Text('${item.expectedQuantity}')),
+            child: Center(
+              child: Text('${item.expectedQuantity}'),
+            ),
           ),
           SizedBox(
             width: 44,
@@ -424,17 +435,11 @@ class _StockScreenState extends State<StockScreen> {
   // Save draft (FR1)
 
   Future<void> _saveDraft(String sessionId) async {
-    try {
-      await _saveCounts(sessionId);
+    await _saveCounts(sessionId);
 
-      if (!mounted) return;
+    if (!mounted) return;
 
-      _toast('Draft saved successfully.');
-    } catch (error) {
-      if (mounted) {
-        _toast('Unable to save draft: $error');
-      }
-    }
+    _toast('Draft saved successfully.');
   }
 
   Future<void> _saveCounts(String sessionId) async {
@@ -444,7 +449,6 @@ class _StockScreenState extends State<StockScreen> {
       throw StateError('Please sign in first.');
     }
 
-    // Validate all entered quantities first.
     for (final item in _latestExpected) {
       final controller = _controllers[item.id];
 
@@ -462,17 +466,29 @@ class _StockScreenState extends State<StockScreen> {
       }
     }
 
-    // Save valid counts to Firestore.
-    for (final item in _latestExpected) {
-      final controller = _controllers[item.id];
+    setState(() => _busy = true);
 
-      if (controller == null || controller.text.trim().isEmpty) {
-        continue;
+    try {
+      for (final item in _latestExpected) {
+        final controller = _controllers[item.id];
+
+        if (controller == null || controller.text.trim().isEmpty) {
+          continue;
+        }
+
+        final quantity = int.parse(controller.text.trim());
+
+        await _stockService.saveCount(
+          sessionId,
+          item,
+          quantity,
+          user.uid,
+        );
       }
-
-      final quantity = int.parse(controller.text.trim());
-
-      await _stockService.saveCount(sessionId, item, quantity, user.uid);
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
     }
   }
 
@@ -482,7 +498,8 @@ class _StockScreenState extends State<StockScreen> {
     try {
       await _saveCounts(sessionId);
 
-      final result = await _stockService.finishSession(sessionId);
+      final result =
+          await _stockService.finishSession(sessionId);
 
       if (!mounted) return;
 
@@ -492,10 +509,6 @@ class _StockScreenState extends State<StockScreen> {
       );
 
       setState(() {
-        for (final controller in _controllers.values) {
-          controller.dispose();
-        }
-
         _controllers.clear();
         _sessionFuture = _loadSession();
       });
@@ -528,11 +541,9 @@ class _StockScreenState extends State<StockScreen> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-
-  // ------------------------------------------------------------
-  // History tab (FR4)
-  // Reads saved stock-count sessions from the configured repository.
-
+  // ---------------------------------------------------------- History tab
+  /// FR4. Reads saved sessions through AppServices.stockHistory, so the
+  /// in-memory demo source and Firestore both work without changing this.
   Widget _buildHistoryTab() {
     return StreamBuilder<StockHistoryPage>(
       stream: AppServices.instance.stockHistory.watchSessions(),
@@ -543,7 +554,6 @@ class _StockScreenState extends State<StockScreen> {
             'and try again.',
           );
         }
-
         if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
@@ -555,6 +565,8 @@ class _StockScreenState extends State<StockScreen> {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            // FR4 offline exception: cached sessions stay readable, but the
+            // staff member is told the list may be out of date.
             if (page.fromCache) const _OfflineBanner(),
             Wrap(
               spacing: 8,
@@ -563,9 +575,7 @@ class _StockScreenState extends State<StockScreen> {
                   ChoiceChip(
                     label: Text(filter.label),
                     selected: _historyFilter == filter,
-                    onSelected: (_) {
-                      setState(() => _historyFilter = filter);
-                    },
+                    onSelected: (_) => setState(() => _historyFilter = filter),
                   ),
               ],
             ),
@@ -594,11 +604,9 @@ class _StockScreenState extends State<StockScreen> {
     );
   }
 
-  Widget _historyMessage(String text) => Padding(
+  Widget _historyMessage(String message) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 40),
-        child: Center(
-          child: Text(text, textAlign: TextAlign.center),
-        ),
+        child: Center(child: Text(message, textAlign: TextAlign.center)),
       );
 
   Widget _historyCard(StockSessionSummary session) {
@@ -641,7 +649,6 @@ class _StockScreenState extends State<StockScreen> {
               child: Text('Could not load this session.'),
             );
           }
-
           if (!snapshot.hasData) {
             return const Padding(
               padding: EdgeInsets.all(40),
@@ -650,7 +657,6 @@ class _StockScreenState extends State<StockScreen> {
           }
 
           final lines = snapshot.data!;
-
           return ListView(
             shrinkWrap: true,
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
@@ -686,7 +692,6 @@ class _StockScreenState extends State<StockScreen> {
     );
   }
 }
-
 
 /// Shown above the history when Firestore answered from its cache, which
 /// is what happens with no connection (FR4 offline exception).
@@ -730,7 +735,7 @@ class _LineRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final diff = line.difference;
+    final difference = line.difference;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -740,13 +745,11 @@ class _LineRow extends StatelessWidget {
           SizedBox(width: 56, child: Text('${line.expectedQuantity}')),
           SizedBox(
             width: 56,
-            // The label goes to screen readers as well as the number, so the
-            // result is not carried by weight or colour alone.
             child: Semantics(
               label: '${line.statusLabel}'
-                  '${line.isDiscrepancy ? ' by ${diff.abs()}' : ''}',
+                  '${line.isDiscrepancy ? ' by ${difference.abs()}' : ''}',
               child: Text(
-                diff > 0 ? '+$diff' : '$diff',
+                difference > 0 ? '+$difference' : '$difference',
                 textAlign: TextAlign.end,
                 style: TextStyle(
                   fontWeight:
