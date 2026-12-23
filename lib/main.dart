@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'firebase_options.dart';
 import 'app_routes.dart';
 import 'app_services.dart';
+import 'data.dart';
 import 'repositories/firestore_stock_history_repository.dart';
 import 'screens/ai_review_screen.dart';
 import 'screens/dashboard_screen.dart';
@@ -36,6 +37,15 @@ Future<void> main() async {
     handoverService: HandoverService(),
     stockHistory: FirestoreStockHistoryRepository(),
   );
+
+  // Test runs only: start with no demo tasks or activities, so a test case
+  // contains only what the tester adds. Off by default, so normal runs, the
+  // demo and the tests are unchanged:
+  //   flutter run -d chrome --dart-define=CLEAN_TEST_DATA=true
+  if (const bool.fromEnvironment('CLEAN_TEST_DATA')) {
+    AppData.tasks.clear();
+    AppData.activities.clear();
+  }
 
   runApp(const ClinicOpsApp());
 }
