@@ -34,6 +34,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _loadActivities();
   }
 
+  static String _formatDate(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}/'
+      '${d.month.toString().padLeft(2, '0')}/${d.year}';
+
   Future<void> _loadActivities() async {
     try {
       final found = await AppServices.instance.activities
@@ -186,17 +190,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: 12),
-          for (final date in ['14 Nov 2026', '13 Nov 2026', '12 Nov 2026'])
-            ListTile(
-              dense: true,
-              leading: const Icon(Icons.calendar_today, size: 18),
-              title: Text(date),
-              subtitle: Text(
-                date == '14 Nov 2026'
-                    ? '${_today.length} entries'
-                    : '2 entries',
-              ),
+          ListTile(
+            dense: true,
+            leading: const Icon(Icons.calendar_today, size: 18),
+            title: Text(_formatDate(DateTime.now())),
+            subtitle: Text(
+              _today.length == 1 ? '1 entry' : '${_today.length} entries',
             ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Earlier dates are not browsable yet. Activities are stored by '
+            'date and already reach reports for their date (FR5, FR8).',
+            style: TextStyle(
+              fontSize: 12,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
         ],
       ),
     );
