@@ -193,7 +193,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       _toast('Standard report generated. Review it before saving.');
     } catch (error) {
       if (!mounted) return;
-      _toast('Could not generate report. Please try again. $error');
+      _toast('Could not generate report. Please try again.');
     }
   }
 
@@ -220,7 +220,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
       setState(() => _isSaving = false);
 
-      _toast('Could not save report. Please try again. $error');
+      _toast('Could not save report. Please try again.');
     }
   }
 
@@ -236,7 +236,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       await _pdfService.previewPdf(report);
     } catch (error) {
       if (!mounted) return;
-      _toast('Could not export PDF. Please try again. $error');
+      _toast('Could not export PDF. Please try again.');
     }
   }
 

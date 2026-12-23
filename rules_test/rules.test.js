@@ -366,6 +366,19 @@ test('reports accept only valid type and status combinations', async () => {
   );
 });
 
+test('staff cannot create a report using another user UID', async () => {
+  await assertFails(
+    setDoc(doc(staff(), 'reports/wrong-creator'), {
+      createdBy: 'u2',
+      kind: 'daily',
+      date: new Date(),
+      type: 'standard',
+      status: 'saved',
+      body: 'Daily report',
+    }),
+  );
+});
+
 test('reports cannot be updated or deleted', async () => {
   await env.withSecurityRulesDisabled((c) =>
     setDoc(doc(c.firestore(), 'reports/r1'), {
