@@ -109,9 +109,21 @@ service cloud.firestore {
     // ------------------------------------------------------------
     // Other modules: active users only.
 
-    match /{col}/{doc} {
-      allow read, write: if isActive()
-        && col in ['tasks', 'activities', 'handovers'];
-    }
+    // Shift handovers: active staff can read;
+// only the authenticated creator can create.
+match /handovers/{id} {
+  allow read: if isActive();
+
+  allow create: if isActive()
+    && request.resource.data.createdBy == request.auth.uid;
+
+  allow update, delete: if false;
+}
+
+// Other modules: active users only.
+match /{col}/{doc} {
+  allow read, write: if isActive()
+    && col in ['tasks', 'activities'];
+}
   }
 }

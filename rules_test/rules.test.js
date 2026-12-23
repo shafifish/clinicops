@@ -469,3 +469,113 @@ test('aiUsage and aiLogs are inaccessible to signed-in clients', async () => {
     );
   }
 });
+
+// 9. Shift handover security
+test('active staff can read handover records', async () => {
+  await env.withSecurityRulesDisabled((context) =>
+    setDoc(doc(context.firestore(), 'handovers/h1'), {
+      shift: 'Morning',
+      notes: 'Check remaining stock.',
+      selectedTasks: [],
+      createdBy: 'u1',
+      createdAt: new Date(),
+    }),
+  );
+
+  await assertSucceeds(
+    getDoc(doc(staff(), 'handovers/h1')),
+  );
+
+  await assertSucceeds(
+    getDoc(doc(staff2(), 'handovers/h1')),
+  );
+});
+
+test('active staff can create a handover using their own UID', async () => {
+  await assertSucceeds(
+    setDoc(doc(staff(), 'handovers/h2'), {
+      shift: 'Morning',
+      notes: 'Shift update.',
+      selectedTasks: [],
+      createdBy: 'u1',
+      createdAt: new Date(),
+    }),
+  );
+});
+
+test('staff cannot create a handover using another user UID', async () => {
+  await assertFails(
+    setDoc(doc(staff(), 'handovers/h3'), {
+      shift: 'Evening',
+      notes: 'Shift update.',
+      selectedTasks: [],
+      createdBy: 'u2',
+      createdAt: new Date(),
+    }),
+  );
+});
+
+test('staff cannot update or delete existing handovers', async () => {
+  await env.withSecurityRulesDisabled((context) =>
+    setDoc(doc(context.firestore(), 'handovers/h4'), {
+      shift: 'Morning',
+      notes: 'Original notes.',
+      selectedTasks: [],
+      createdBy: 'u1',
+      createdAt: new Date(),
+    }),
+  );
+
+  await assertFails(
+    updateDoc(doc(staff(), 'handovers/h4'), {
+      notes: 'Modified notes.',
+    }),
+  );
+
+  await assertFails(
+    deleteDoc(doc(staff(), 'handovers/h4')),
+  );
+});
+
+test('unauthenticated users cannot access handovers', async () => {
+  await assertFails(
+    getDoc(doc(anon(), 'handovers/h1')),
+  );
+
+  await assertFails(
+    setDoc(doc(anon(), 'handovers/h5'), {
+      shift: 'Morning',
+      notes: 'Unauthorised entry.',
+      selectedTasks: [],
+      createdBy: 'u1',
+      createdAt: new Date(),
+    }),
+  );
+});
+
+test('disabled staff cannot access handovers', async () => {
+  await env.withSecurityRulesDisabled((context) =>
+    setDoc(doc(context.firestore(), 'users/u3'), {
+      name: 'Disabled Staff',
+      email: 'disabled@example.com',
+      role: 'staff',
+      accountStatus: 'disabled',
+    }),
+  );
+
+  const disabledStaff = env.authenticatedContext('u3').firestore();
+
+  await assertFails(
+    getDoc(doc(disabledStaff, 'handovers/h1')),
+  );
+
+  await assertFails(
+    setDoc(doc(disabledStaff, 'handovers/h6'), {
+      shift: 'Morning',
+      notes: 'Disabled account.',
+      selectedTasks: [],
+      createdBy: 'u3',
+      createdAt: new Date(),
+    }),
+  );
+});
