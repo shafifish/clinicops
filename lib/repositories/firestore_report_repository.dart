@@ -1,4 +1,3 @@
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../domain/report/report.dart';
@@ -6,9 +5,8 @@ import '../domain/report/report_repository.dart';
 
 /// Stores and retrieves reports using Cloud Firestore.
 class FirestoreReportRepository implements ReportRepository {
-  FirestoreReportRepository({
-    FirebaseFirestore? firestore,
-  }) : _db = firestore ?? FirebaseFirestore.instance;
+  FirestoreReportRepository({FirebaseFirestore? firestore})
+    : _db = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _db;
 
@@ -18,45 +16,48 @@ class FirestoreReportRepository implements ReportRepository {
   @override
   Future<List<Report>> listReports() async {
     try {
-      final snapshot = await _reports.get();
+      final snapshot = await _reports
+          .orderBy('date', descending: true)
+          .limit(100)
+          .get();
 
       return snapshot.docs.map((doc) {
         final data = doc.data();
 
-       return Report(
-  id: doc.id,
-  kind: ReportKind.values.byName(data['kind'] as String),
-  date: (data['date'] as Timestamp).toDate(),
-  reportingPeriod: data['reportingPeriod'] as String?,
-  type: ReportType.values.byName(data['type'] as String),
-  status: ReportStatus.values.byName(data['status'] as String),
-  body: data['body'] as String,
-  createdBy: data['createdBy'] as String?,
-  approvedBy: data['approvedBy'] as String?,
-  approvedAt: (data['approvedAt'] as Timestamp?)?.toDate(),
-);
+        return Report(
+          id: doc.id,
+          kind: ReportKind.values.byName(data['kind'] as String),
+          date: (data['date'] as Timestamp).toDate(),
+          reportingPeriod: data['reportingPeriod'] as String?,
+          type: ReportType.values.byName(data['type'] as String),
+          status: ReportStatus.values.byName(data['status'] as String),
+          body: data['body'] as String,
+          createdBy: data['createdBy'] as String?,
+          approvedBy: data['approvedBy'] as String?,
+          approvedAt: (data['approvedAt'] as Timestamp?)?.toDate(),
+        );
       }).toList();
     } catch (e) {
       throw ReportRepositoryException(
-        'Could not load reports: $e',
+        'Could not load reports. Please try again.',
       );
     }
   }
 
   @override
-Future<void> saveStandard(Report report) async {
-  if (report.type != ReportType.standard ||
-      report.status != ReportStatus.saved ||
-      report.body.trim().isEmpty ||
-      report.createdBy?.trim().isEmpty != false ||
-      report.reportingPeriod?.trim().isEmpty != false) {
-    throw ReportRepositoryException(
-      'Invalid Standard report. Check its content, creator and reporting period.',
-    );
-  }
+  Future<void> saveStandard(Report report) async {
+    if (report.type != ReportType.standard ||
+        report.status != ReportStatus.saved ||
+        report.body.trim().isEmpty ||
+        report.createdBy?.trim().isEmpty != false ||
+        report.reportingPeriod?.trim().isEmpty != false) {
+      throw ReportRepositoryException(
+        'Invalid Standard report. Check its content, creator and reporting period.',
+      );
+    }
 
-  await _saveNewReport(report);
-}
+    await _saveNewReport(report);
+  }
 
   @override
   Future<void> saveApproved(Report report) async {
@@ -65,9 +66,7 @@ Future<void> saveStandard(Report report) async {
         report.body.trim().isEmpty ||
         report.approvedBy?.trim().isEmpty != false ||
         report.approvedAt == null) {
-      throw ReportRepositoryException(
-        'Invalid approved AI-assisted report.',
-      );
+      throw ReportRepositoryException('Invalid approved AI-assisted report.');
     }
 
     await _saveNewReport(report);
@@ -87,24 +86,20 @@ Future<void> saveStandard(Report report) async {
         }
 
         transaction.set(reference, {
-  'kind': report.kind.name,
-  'date': Timestamp.fromDate(report.date),
-  'reportingPeriod': report.reportingPeriod,
-  'type': report.type.name,
-  'status': report.status.name,
-  'body': report.body.trim(),
-  if (report.createdBy != null)
-    'createdBy': report.createdBy,
-  if (report.approvedBy != null)
-    'approvedBy': report.approvedBy,
-  if (report.approvedAt != null)
-    'approvedAt': Timestamp.fromDate(report.approvedAt!),
-});
+          'kind': report.kind.name,
+          'date': Timestamp.fromDate(report.date),
+          'reportingPeriod': report.reportingPeriod,
+          'type': report.type.name,
+          'status': report.status.name,
+          'body': report.body.trim(),
+          if (report.createdBy != null) 'createdBy': report.createdBy,
+          if (report.approvedBy != null) 'approvedBy': report.approvedBy,
+          if (report.approvedAt != null)
+            'approvedAt': Timestamp.fromDate(report.approvedAt!),
+        });
       });
     } catch (e) {
-      throw ReportRepositoryException(
-        'Could not save report: $e',
-      );
+      throw ReportRepositoryException('Could not save the report. Try again.');
     }
   }
 }

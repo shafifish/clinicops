@@ -85,6 +85,7 @@ service cloud.firestore {
       allow read: if isActive();
 
       allow create: if isActive()
+        && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.body is string
         && request.resource.data.body.matches('(?s).*\\S.*')
         && (

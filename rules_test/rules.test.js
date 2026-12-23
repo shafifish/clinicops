@@ -282,6 +282,7 @@ test('signed-in users can read reports', async () => {
 
 test('reports accept only valid type and status combinations', async () => {
   const standardSaved = {
+    createdBy: 'u1',
     kind: 'daily',
     date: new Date(),
     type: 'standard',
@@ -290,6 +291,7 @@ test('reports accept only valid type and status combinations', async () => {
   };
 
   const aiApproved = {
+    createdBy: 'u1',
     kind: 'daily',
     date: new Date(),
     type: 'aiAssisted',
