@@ -87,3 +87,19 @@ class Activity {
     );
   }
 }
+
+/// The activity types offered in the FR5 dropdown.
+///
+/// The SRS requires a type and rejects a blank one, but never lists the
+/// allowed values (SDS table 16, activities.activityType is marked NOT
+/// DECIDED). These are taken from the prototype's own types plus the clinic
+/// tasks named in the client meeting, and are kept here so the team can agree
+/// one list in one place.
+const activityTypes = <String>[
+  'Delivery',
+  'Restock',
+  'Stock count',
+  'Maintenance',
+  'Patient care',
+  'Note',
+];

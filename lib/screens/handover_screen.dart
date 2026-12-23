@@ -2,10 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_routes.dart';
 import '../app_services.dart';
-import '../data.dart';
 import '../domain/report/report.dart';
 import '../domain/stock/latest_stock.dart';
 import '../domain/stock/stock_session.dart';
+import '../domain/task/task.dart';
 import '../utils/date_format.dart';
 import '../services/handover_service.dart';
 import 'ai_review_screen.dart';
@@ -25,23 +25,45 @@ class _HandoverScreenState extends State<HandoverScreen> {
   final Set<String> _selectedTasks = {};
   bool _saving = false;
 
+  /// Unfinished tasks from FR6. Loaded once when the screen opens.
+  List<Task> _open = const [];
+
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTasks();
+  }
+
+  Future<void> _loadTasks() async {
+    try {
+      final all = await AppServices.instance.tasks.listTasks();
+      if (!mounted) return;
+      setState(() {
+        _open = all.where((t) => t.isUnfinished).toList()
+          ..sort((a, b) => a.due.compareTo(b.due));
+      });
+    } on Exception {
+      // The handover still works on notes alone if tasks cannot load.
+    }
+  }
+
   @override
   void dispose() {
     _notes.dispose();
     super.dispose();
   }
 
-  List<Task> get _selectedTaskRecords => AppData.openTasks
-      .where((task) => _selectedTasks.contains(task.title))
-      .toList();
+  List<Task> get _selectedTaskRecords =>
+      _open.where((task) => _selectedTasks.contains(task.title)).toList();
 
   List<Map<String, Object?>> get _selectedTaskData => [
     for (final task in _selectedTaskRecords)
       {
         'title': task.title,
-        'status': task.status,
+        'status': task.statusLabel,
         'due': isoDay(task.due),
-        'priority': task.priority,
+        'priority': task.priority.label,
         'assignee': task.assignee,
       },
   ];
@@ -142,7 +164,7 @@ class _HandoverScreenState extends State<HandoverScreen> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final open = AppData.openTasks;
+    final open = _open;
     final service = AppServices.instance.handoverService;
 
     return Scaffold(
@@ -218,10 +240,10 @@ class _HandoverScreenState extends State<HandoverScreen> {
                       },
                       title: Text(task.title),
                       subtitle: Text(
-                        '${task.assignee} • ${task.priority} priority',
+                        '${task.assignee} • ${task.priority.label} priority',
                       ),
                       secondary: Text(
-                        task.isOverdue ? 'Overdue' : task.status,
+                        task.isOverdue ? 'Overdue' : task.statusLabel,
                         style: TextStyle(
                           fontSize: 12,
                           color: task.isOverdue ? colors.error : null,
