@@ -4,6 +4,8 @@ import '../app_routes.dart';
 import '../app_services.dart';
 import '../data.dart';
 import '../domain/report/report.dart';
+import '../domain/stock/latest_stock.dart';
+import '../domain/stock/stock_session.dart';
 import '../utils/date_format.dart';
 import '../services/handover_service.dart';
 import 'ai_review_screen.dart';
@@ -44,27 +46,43 @@ class _HandoverScreenState extends State<HandoverScreen> {
       },
   ];
 
-  /// Builds the existing AI review arguments.
-  AiReviewArgs _buildArgs() {
-    final session = AppData.currentSession;
+  /// Builds the AI review arguments. Only the differences from today's newest
+  /// finished stock count are sent (read from the saved stock history).
+  AiReviewArgs _buildArgs(List<StockSessionLine> stockLines) {
     final note = _notes.text.trim();
 
     return AiReviewArgs(
       title: 'Handover note',
       kind: ReportKind.handover,
       date: AppServices.reportDate,
-      stock: [
-        for (final line in session.lines)
-          if (line.difference != null && line.difference != 0)
-            {
-              'medicine': line.medicine,
-              'expected': line.expected,
-              'counted': line.counted,
-              'difference': line.difference,
-            },
-      ],
+      stock: stockAiRows(stockLines.where((line) => line.isDiscrepancy)),
       tasks: _selectedTaskData,
       note: note.isEmpty ? null : note,
+    );
+  }
+
+  Future<void> _draftWithAi() async {
+    List<StockSessionLine> stockLines;
+    try {
+      stockLines = await latestCountLinesOn(
+        AppServices.instance.stockHistory,
+        AppServices.reportDate,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not read the stock count for today. Try again.'),
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+
+    await Navigator.pushNamed(
+      context,
+      AppRoutes.aiReview,
+      arguments: _buildArgs(stockLines),
     );
   }
 
@@ -218,11 +236,7 @@ class _HandoverScreenState extends State<HandoverScreen> {
                 children: [
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: () => Navigator.pushNamed(
-                        context,
-                        AppRoutes.aiReview,
-                        arguments: _buildArgs(),
-                      ),
+                      onPressed: _draftWithAi,
                       icon: const Icon(Icons.auto_awesome),
                       label: const Text('Draft with AI'),
                     ),

@@ -4,6 +4,7 @@ import '../app_routes.dart';
 import '../app_services.dart';
 import '../data.dart';
 import '../domain/report/report.dart';
+import '../domain/stock/latest_stock.dart';
 import '../domain/stock/stock_session.dart';
 import '../utils/date_format.dart';
 import '../widgets/app_nav.dart';
@@ -242,24 +243,15 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
   /// The records the AI may summarise.
   /// Staff names are not included (NFR12).
-  AiReviewArgs _buildArgs() {
-    final session = AppData.currentSession;
-
+  ///
+  /// [stockLines] are the lines of today's newest finished stock count, read
+  /// from the saved stock history (not the demo data).
+  AiReviewArgs _buildArgs(List<StockSessionLine> stockLines) {
     return AiReviewArgs(
       title: 'Daily report',
       kind: ReportKind.daily,
       date: AppServices.reportDate,
-      stock: _includeCounts
-          ? <Map<String, Object?>>[
-              for (final line in session.lines)
-                <String, Object?>{
-                  'medicine': line.medicine,
-                  'expected': line.expected,
-                  if (line.counted != null) 'counted': line.counted,
-                  if (line.difference != null) 'difference': line.difference,
-                },
-            ]
-          : const <Map<String, Object?>>[],
+      stock: _includeCounts ? stockAiRows(stockLines) : const [],
       activities: _includeActivities
           ? <Map<String, Object?>>[
               for (final activity in AppData.activities)
@@ -290,10 +282,30 @@ class _ReportsScreenState extends State<ReportsScreen> {
       _preview = null;
     });
 
+    var stockLines = const <StockSessionLine>[];
+    if (_includeCounts) {
+      try {
+        stockLines = await latestCountLinesOn(
+          AppServices.instance.stockHistory,
+          AppServices.reportDate,
+        );
+      } catch (_) {
+        if (!mounted) return;
+        _toast('Could not read the stock count for today. Please try again.');
+        return;
+      }
+      if (!mounted) return;
+      if (stockLines.isEmpty) {
+        _toast(
+          'No finished stock count today, so the draft has no stock section.',
+        );
+      }
+    }
+
     final result = await Navigator.pushNamed(
       context,
       AppRoutes.aiReview,
-      arguments: _buildArgs(),
+      arguments: _buildArgs(stockLines),
     );
 
     if (!mounted) return;
