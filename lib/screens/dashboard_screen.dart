@@ -2,7 +2,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app_routes.dart';
-import '../data.dart';
+import '../app_services.dart';
+import '../domain/activity/activity.dart';
+import '../domain/activity/activity_repository.dart';
+import '../domain/task/task.dart';
+// Activity and Task are hidden: this screen uses the domain models.
+// Only AppData is still needed from the prototype data (issue #35).
+import '../data.dart' hide Activity, Task;
 import '../services/auth_service.dart';
 import '../widgets/app_nav.dart';
 
@@ -15,6 +21,36 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
+  /// FR6 summary. Loaded once; the Tasks screen owns editing.
+  late final Future<List<Task>> _tasks =
+      AppServices.instance.tasks.listTasks();
+
+  /// FR5. Today's activities, reloaded after each save.
+  List<Activity> _today = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadActivities();
+  }
+
+  static String _formatDate(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}/'
+      '${d.month.toString().padLeft(2, '0')}/${d.year}';
+
+  Future<void> _loadActivities() async {
+    try {
+      final found = await AppServices.instance.activities
+          .listForDay(DateTime.now());
+      if (!mounted) return;
+      setState(() => _today = found);
+    } on ActivityRepositoryException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   Future<void> _signOut() async {
     try {
       await AuthService().signOut();
@@ -38,7 +74,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _addActivity() async {
-    final typeOptions = ['Delivery', 'Maintenance', 'Patient care', 'Note'];
+    const typeOptions = activityTypes;
     var type = typeOptions.first;
     final description = TextEditingController();
     var showError = false;
@@ -81,7 +117,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
                 FilledButton(
                   onPressed: () {
-                    if (description.text.trim().isEmpty) {
+                    // FR5 exception: a blank description is rejected.
+                    final problems = Activity.validate(
+                      type: type,
+                      description: description.text,
+                    );
+                    if (problems.isNotEmpty) {
                       setDialogState(() => showError = true);
                       return;
                     }
@@ -102,25 +143,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
           '${now.hour.toString().padLeft(2, '0')}:'
           '${now.minute.toString().padLeft(2, '0')}';
 
-      setState(() {
-        AppData.activities.add(
+      final saveTime = DateTime.now();
+      try {
+        await AppServices.instance.activities.add(
           Activity(
-            time: stamp,
+            id: saveTime.microsecondsSinceEpoch.toString(),
+            date: DateTime(saveTime.year, saveTime.month, saveTime.day),
             type: type,
             description: description.text.trim(),
-            author: AppData.currentUser,
+            author: AppServices.instance.approverName,
+            recordedAt: saveTime,
+            time: stamp,
           ),
         );
-      });
-
-      if (!mounted) {
-        description.dispose();
-        return;
+        await _loadActivities();
+        if (!mounted) {
+          description.dispose();
+          return;
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Activity saved')),
+        );
+      } on ActivityRepositoryException catch (e) {
+        if (!mounted) {
+          description.dispose();
+          return;
+        }
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
       }
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Activity saved')),
-      );
     }
 
     description.dispose();
@@ -139,17 +190,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: 12),
-          for (final date in ['14 Nov 2026', '13 Nov 2026', '12 Nov 2026'])
-            ListTile(
-              dense: true,
-              leading: const Icon(Icons.calendar_today, size: 18),
-              title: Text(date),
-              subtitle: Text(
-                date == '14 Nov 2026'
-                    ? '${AppData.activities.length} entries'
-                    : '2 entries',
-              ),
+          ListTile(
+            dense: true,
+            leading: const Icon(Icons.calendar_today, size: 18),
+            title: Text(_formatDate(DateTime.now())),
+            subtitle: Text(
+              _today.length == 1 ? '1 entry' : '${_today.length} entries',
             ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Earlier dates are not browsable yet. Activities are stored by '
+            'date and already reach reports for their date (FR5, FR8).',
+            style: TextStyle(
+              fontSize: 12,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
         ],
       ),
     );
@@ -194,12 +251,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: _SummaryTile(
-                      value: '${AppData.openTasks.length}',
-                      label: '${AppData.overdueCount} overdue',
-                      heading: 'Open tasks',
-                      onTap: () =>
-                          Navigator.pushNamed(context, AppRoutes.tasks),
+                    child: FutureBuilder<List<Task>>(
+                      future: _tasks,
+                      builder: (context, snapshot) {
+                        final tasks = snapshot.data ?? const <Task>[];
+                        final today = DateTime.now();
+                        final open =
+                            tasks.where((t) => t.isUnfinished).length;
+                        final overdue =
+                            tasks.where((t) => t.isOverdueOn(today)).length;
+                        return _SummaryTile(
+                          value: snapshot.hasData ? '$open' : '-',
+                          label: snapshot.hasData
+                              ? '$overdue overdue'
+                              : 'loading',
+                          heading: 'Open tasks',
+                          onTap: () =>
+                              Navigator.pushNamed(context, AppRoutes.tasks),
+                        );
+                      },
                     ),
                   ),
                 ],
@@ -218,24 +288,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                 ],
               ),
-              for (final activity in AppData.activities)
+              if (_today.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Text('Nothing recorded today yet.'),
+                ),
+              for (final activity in _today)
                 Card(
                   margin: const EdgeInsets.only(bottom: 8),
                   child: ListTile(
-                    title: Text('${activity.time}  ${activity.type}'),
+                    title: Text(
+                      '${activity.time ?? ''}  ${activity.type}'.trim(),
+                    ),
                     subtitle: Text(activity.description),
-                    trailing: activity.pendingSync
-                        ? const Chip(
-                            label: Text(
-                              'Pending sync',
-                              style: TextStyle(fontSize: 11),
-                            ),
-                            visualDensity: VisualDensity.compact,
-                          )
-                        : Text(
-                            activity.author,
-                            style: TextStyle(color: colors.onSurfaceVariant),
-                          ),
+                    trailing: Text(
+                      activity.author,
+                      style: TextStyle(color: colors.onSurfaceVariant),
+                    ),
                   ),
                 ),
               const SizedBox(height: 4),
