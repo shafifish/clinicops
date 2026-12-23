@@ -4,6 +4,7 @@ import '../app_routes.dart';
 import '../app_services.dart';
 import '../data.dart';
 import '../domain/report/report.dart';
+import '../domain/stock/stock_session.dart';
 import '../utils/date_format.dart';
 import '../widgets/app_nav.dart';
 import '../services/report_pdf_service.dart';
@@ -30,6 +31,37 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
   final ReportPdfService _pdfService = ReportPdfService();
 
+  Future<List<({StockSessionSummary session, List<StockSessionLine> lines})>>
+  _loadStockRecords() async {
+    final page = await AppServices.instance.stockHistory.watchSessions().first;
+
+    final start = DateTime(_startDate.year, _startDate.month, _startDate.day);
+
+    final endExclusive = DateTime(
+      _endDate.year,
+      _endDate.month,
+      _endDate.day + 1,
+    );
+
+    final matchingSessions = page.sessions.where((session) {
+      return !session.date.isBefore(start) &&
+          session.date.isBefore(endExclusive);
+    }).toList();
+
+    final records =
+        <({StockSessionSummary session, List<StockSessionLine> lines})>[];
+
+    for (final session in matchingSessions) {
+      final lines = await AppServices.instance.stockHistory.linesFor(
+        session.id,
+      );
+
+      records.add((session: session, lines: lines));
+    }
+
+    return records;
+  }
+
   DateTime get _startDate => _selectedPeriod?.start ?? DateTime.now();
 
   DateTime get _endDate => _selectedPeriod?.end ?? DateTime.now();
@@ -54,98 +86,115 @@ class _ReportsScreenState extends State<ReportsScreen> {
     }
   }
 
-  /// Builds a Standard report from the currently available records.
+  /// Builds a Standard report using saved stock history and available
+  /// prototype data for activities and unfinished tasks.
   ///
-  /// NOTE: These records are currently prototype AppData records.
-  /// They are not yet retrieved from the operational Firestore collections.
-  void _generateStandardReport() {
-    final session = AppData.currentSession;
+  /// NOTE: Only stock records are currently retrieved from Firestore
+  /// and filtered by the selected reporting period. Activities and
+  /// tasks still use prototype in-memory data.
+  Future<void> _generateStandardReport() async {
+    try {
+      final stockRecords = _includeCounts
+          ? await _loadStockRecords()
+          : <({StockSessionSummary session, List<StockSessionLine> lines})>[];
 
-    final stockLines = _includeCounts ? session.lines : [];
+      if (!mounted) return;
 
-    final activities = _includeActivities ? AppData.activities : [];
+      final activities = _includeActivities ? AppData.activities : [];
+      final tasks = _includeTasks ? AppData.openTasks : [];
 
-    final tasks = _includeTasks ? AppData.openTasks : [];
-
-    if (stockLines.isEmpty && activities.isEmpty && tasks.isEmpty) {
-      _toast('No records available for the selected report sections.');
-      return;
-    }
-
-    final period = '${isoDay(_startDate)} to ${isoDay(_endDate)}';
-
-    final buffer = StringBuffer();
-
-    buffer.writeln('STANDARD DAILY REPORT');
-    buffer.writeln('Reporting period: $period');
-    buffer.writeln('');
-    buffer.writeln('1. STOCK COUNTS');
-
-    if (stockLines.isEmpty) {
-      buffer.writeln('No stock count records included.');
-    } else {
-      for (final line in stockLines) {
-        buffer.writeln(
-          '- ${line.medicine}: '
-          'Expected ${line.expected}, '
-          'Counted ${line.counted ?? 'Not counted'}, '
-          'Difference ${line.difference ?? 'N/A'}',
-        );
+      if (stockRecords.isEmpty && activities.isEmpty && tasks.isEmpty) {
+        _toast('No records available for the selected report sections.');
+        return;
       }
-    }
 
-    buffer.writeln('');
-    buffer.writeln('2. DAILY ACTIVITIES');
+      final period = '${isoDay(_startDate)} to ${isoDay(_endDate)}';
+      final buffer = StringBuffer();
 
-    if (activities.isEmpty) {
-      buffer.writeln('No activity records included.');
-    } else {
-      for (final activity in activities) {
-        buffer.writeln(
-          '- ${activity.time} | '
-          '${activity.type}: ${activity.description}',
-        );
+      buffer.writeln('STANDARD DAILY REPORT');
+      buffer.writeln('Reporting period: $period');
+      buffer.writeln('');
+      buffer.writeln('1. STOCK COUNTS');
+
+      if (!_includeCounts) {
+        buffer.writeln('Stock counts were not selected.');
+      } else if (stockRecords.isEmpty) {
+        buffer.writeln('No completed stock sessions found for this period.');
+      } else {
+        for (final record in stockRecords) {
+          buffer.writeln('Session date: ${isoDay(record.session.date)}');
+
+          for (final line in record.lines) {
+            buffer.writeln(
+              '- ${line.medicineName}: '
+              'Expected ${line.expectedQuantity}, '
+              'Counted ${line.countedQuantity}, '
+              'Difference ${line.difference}',
+            );
+          }
+
+          buffer.writeln('');
+        }
       }
-    }
 
-    buffer.writeln('');
-    buffer.writeln('3. UNFINISHED TASKS');
+      buffer.writeln('');
+      buffer.writeln('2. DAILY ACTIVITIES');
 
-    if (tasks.isEmpty) {
-      buffer.writeln('No unfinished tasks included.');
-    } else {
-      for (final task in tasks) {
-        buffer.writeln(
-          '- ${task.title} | '
-          'Status: ${task.status} | '
-          'Priority: ${task.priority} | '
-          'Due: ${isoDay(task.due)}',
-        );
+      if (activities.isEmpty) {
+        buffer.writeln('No activity records included.');
+      } else {
+        for (final activity in activities) {
+          buffer.writeln(
+            '- ${activity.time} | '
+            '${activity.type}: ${activity.description}',
+          );
+        }
       }
+
+      buffer.writeln('');
+      buffer.writeln('3. UNFINISHED TASKS');
+
+      if (tasks.isEmpty) {
+        buffer.writeln('No unfinished tasks included.');
+      } else {
+        for (final task in tasks) {
+          buffer.writeln(
+            '- ${task.title} | '
+            'Status: ${task.status} | '
+            'Priority: ${task.priority} | '
+            'Due: ${isoDay(task.due)}',
+          );
+        }
+      }
+
+      buffer.writeln('');
+      buffer.writeln(
+        'Note: Stock counts are retrieved from saved stock history and '
+        'filtered by the reporting period. Activities and tasks still use '
+        'prototype in-memory data and are not filtered by the reporting period.',
+      );
+
+      final report = Report(
+        id: 'standard-${DateTime.now().microsecondsSinceEpoch}',
+        kind: ReportKind.daily,
+        date: _endDate,
+        reportingPeriod: period,
+        type: ReportType.standard,
+        status: ReportStatus.saved,
+        body: buffer.toString(),
+        createdBy: AppServices.instance.userId,
+      );
+
+      setState(() {
+        _standardReport = report;
+        _preview = report.body;
+      });
+
+      _toast('Standard report generated. Review it before saving.');
+    } catch (error) {
+      if (!mounted) return;
+      _toast('Could not generate report. Please try again. $error');
     }
-
-    buffer.writeln('');
-    buffer.writeln(
-      'Note: This report currently uses prototype in-memory data.',
-    );
-
-    final report = Report(
-      id: 'standard-${DateTime.now().microsecondsSinceEpoch}',
-      kind: ReportKind.daily,
-      date: _endDate,
-      reportingPeriod: period,
-      type: ReportType.standard,
-      status: ReportStatus.saved,
-      body: buffer.toString(),
-      createdBy: AppServices.instance.userId,
-    );
-
-    setState(() {
-      _standardReport = report;
-      _preview = report.body;
-    });
-
-    _toast('Standard report generated. Review it before saving.');
   }
 
   Future<void> _saveStandardReport() async {
@@ -280,8 +329,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
             padding: const EdgeInsets.all(16),
             children: [
               const Text(
-                'Prototype data notice: Stock counts, activities '
-                'and tasks currently come from in-memory demo data.',
+                'Data notice: Stock counts use saved stock history. '
+                'Activities and tasks still use in-memory demo data.',
                 style: TextStyle(color: Colors.orange),
               ),
               const SizedBox(height: 16),
